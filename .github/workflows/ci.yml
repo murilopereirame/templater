@@ -1,0 +1,77 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  # Lets the Docker workflow run the tests before it publishes an image.
+  workflow_call:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Lint, typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      # Throwaway values for the local dependencies started below.
+      ADMIN_API_KEY: ci-admin-key-0000000000000000000000000000
+      DATABASE_PASSWORD: ci-db-password
+      S3_ENDPOINT: http://localhost:8333
+      S3_ACCESS_KEY_ID: templater
+      S3_SECRET_ACCESS_KEY: ci-s3-secret
+      REDIS_URL: redis://localhost:6379
+      # Preinstalled on GitHub's Ubuntu runners.
+      CHROMIUM_PATH: /usr/bin/google-chrome
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      - name: Lint
+        run: npm run lint
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p tsconfig.json
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Start Postgres, Redis and SeaweedFS
+        run: |
+          mkdir -p secrets
+          printf %s "$ADMIN_API_KEY" > secrets/admin_api_key.txt
+          printf %s "$DATABASE_PASSWORD" > secrets/db_password.txt
+          printf %s "$S3_SECRET_ACCESS_KEY" > secrets/s3_secret_key.txt
+          docker compose up -d --wait postgres redis seaweedfs
+          docker compose up -d storage-init
+          for i in $(seq 1 60); do
+            state=$(docker compose ps -a storage-init --format '{{.State}} {{.ExitCode}}')
+            [ "$state" = "exited 0" ] && break
+            sleep 2
+          done
+          docker compose logs storage-init
+          [ "$state" = "exited 0" ]
+
+      - name: Build and migrate
+        run: |
+          npm run build
+          npm run migrate
+
+      - name: End-to-end tests
+        run: npm run test:e2e
+
+      - name: Dependency logs
+        if: failure()
+        run: docker compose logs --tail 200

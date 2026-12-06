@@ -20,6 +20,84 @@ In production, storage is your own S3-compatible provider (AWS S3, R2, Wasabi,
 ...): the Swarm stack doesn't run one. For local development, `compose.yaml`
 runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as a stand-in.
 
+### Architecture
+
+```mermaid
+flowchart LR
+  client["REST client"] -- "HTTP + API key" --> api
+  agent["AI agent"] -- "MCP over HTTP" --> api
+  ws["WebSocket client"] -- "Socket.IO /jobs" --> api
+
+  subgraph swarm["Docker Swarm"]
+    api["API replicas<br/>NestJS + Chromium"]
+    migrate["migrate<br/>(one-shot)"]
+    pg[("Postgres<br/>templates, API keys")]
+    redis[("Redis<br/>job queue, events,<br/>rate limits")]
+  end
+
+  s3[("S3 provider<br/>templates/ and results/")]
+
+  api -- "template id → path,<br/>key lookups" --> pg
+  api -- "queue jobs, job events,<br/>counters" --> redis
+  api -- "read templates,<br/>store results" --> s3
+  migrate --> pg
+```
+
+### Rendering a template
+
+```mermaid
+flowchart TD
+  req["POST /render<br/>templateId, data, format, size"] --> auth{"API key valid?"}
+  auth -- no --> e401["401"]
+  auth -- yes --> limit{"Within rate limits?"}
+  limit -- no --> e429["429 + Retry-After"]
+  limit -- yes --> mode{"?async=true"}
+
+  mode -- no --> run
+  mode -- yes --> enqueue["Queue job in Redis"] --> accepted["202 + token"]
+  enqueue -. "a worker on any replica" .-> run
+
+  subgraph run["Render pipeline"]
+    direction TB
+    load["Load template row (Postgres)<br/>and HTML (S3)"] --> fill["Fill with Handlebars"]
+    fill --> chrome["Open in headless Chromium<br/>(no network by default)"]
+    chrome --> out["PNG / PDF screenshot<br/>WebP via sharp"]
+  end
+
+  run -- sync --> file["200 + file download"]
+  run -- async --> store["Store in S3 results/<br/>schedule cleanup in 15 min"]
+```
+
+### Following an async job
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client
+  participant A as API (any replica)
+  participant R as Redis (BullMQ)
+  participant W as Worker (any replica)
+  participant S as S3
+
+  C->>A: POST /render?async=true
+  A->>R: add job
+  A-->>C: 202 { token, position, etaSeconds }
+  C->>A: Socket.IO /jobs: subscribe { token }
+  A-->>C: ack: current status
+  R->>W: job
+  W-->>R: active / progress
+  R-->>A: queue events (every replica)
+  A-->>C: job { status: processing, etaSeconds }
+  W->>S: put results/<token>.png
+  W->>R: completed + cleanup job (delay 15 min)
+  R-->>A: completed
+  A-->>C: job { status: completed, downloadUrl }
+  C->>A: GET /jobs/:token/download
+  A->>S: get file
+  A-->>C: file
+  Note over R,S: 15 minutes later the cleanup job deletes the file<br/>and the job; both URLs then answer 404
+```
+
 ## Configuration
 
 All settings are environment variables, validated at startup
@@ -233,16 +311,36 @@ from source.
 Tests: `npm test` (unit), `npm run test:e2e` (needs the compose dependencies
 running and migrated, and `CHROMIUM_PATH`).
 
+## CI and the Docker image
+
+- **CI** ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)) runs on every
+  pull request and push to `main`: lint, typecheck, unit tests, then the e2e
+  tests against Postgres, Redis and SeaweedFS from `compose.yaml` and the
+  runner's Chrome.
+- **Docker image** ([`.github/workflows/docker.yml`](.github/workflows/docker.yml))
+  publishes `ghcr.io/murilopereirame/templater` after the tests pass:
+  - push to `main` → `latest`, `main`, `sha-<commit>`
+  - tag `v1.2.3` → `1.2.3`, `1.2`, `1`
+  - pull requests → built to check the Dockerfile, not published
+  - **on demand**: Actions → *Docker image* → *Run workflow*, on any branch,
+    with an optional extra tag, platforms (`linux/amd64`, `linux/arm64` or
+    both), whether to publish, and whether to skip the tests.
+
+The first published image is a private package; make it public or grant your
+Swarm nodes access under the repository's *Packages*, and `docker login ghcr.io`
+on the nodes if it stays private.
+
 ## Deploying on Docker Swarm
 
 ```bash
-docker build -t templater:latest .   # push it to your registry, set TEMPLATER_IMAGE
+# CI publishes ghcr.io/murilopereirame/templater (see above), or build your own:
+docker build -t templater:latest .
 
 openssl rand -hex 32 | docker secret create templater_admin_api_key -
 openssl rand -hex 16 | docker secret create templater_db_password -
 printf %s "$YOUR_S3_SECRET_KEY" | docker secret create templater_s3_secret_key -
 
-TEMPLATER_IMAGE=registry.example.com/templater:1.0.0 \
+TEMPLATER_IMAGE=ghcr.io/murilopereirame/templater:latest \
 S3_ENDPOINT=https://s3.example.com S3_REGION=us-east-1 \
 S3_BUCKET=templater S3_ACCESS_KEY_ID=AKIA... \
   docker stack deploy -c deploy/docker-stack.yml templater
