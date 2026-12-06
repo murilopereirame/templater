@@ -17,7 +17,7 @@ import {
   RENDER_QUEUE,
 } from './jobs.constants.js';
 import type { JobView, RenderJobData, RenderJobResult } from './jobs.types.js';
-import { RedisClient } from './redis.provider.js';
+import { RedisClient } from '../redis/redis.client.js';
 import { etaSeconds, remainingSeconds } from './eta.js';
 
 type RenderJob = Job<RenderJobData, RenderJobResult>;

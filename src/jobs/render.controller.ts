@@ -17,6 +17,10 @@ import {
   renderRequestSchema,
   type RenderRequest,
 } from '../render/render.schemas.js';
+import {
+  RenderQuota,
+  RenderQuotaExceeded,
+} from '../rate-limit/render-quota.js';
 import { JobsService } from './jobs.service.js';
 
 const asyncSchema = z.stringbool().default(false);
@@ -26,6 +30,7 @@ export class RenderController {
   constructor(
     private readonly pipeline: RenderPipeline,
     private readonly jobs: JobsService,
+    private readonly quota: RenderQuota,
   ) {}
 
   /**
@@ -41,6 +46,12 @@ export class RenderController {
     @CurrentUser() user: Principal,
     @Res({ passthrough: true }) res: Response,
   ) {
+    await this.quota.consume(user).catch((error: unknown) => {
+      if (error instanceof RenderQuotaExceeded) {
+        res.setHeader('Retry-After', String(error.retryAfterSeconds));
+      }
+      throw error;
+    });
     if (isAsync) {
       const job = await this.jobs.enqueue(body, user);
       res.status(HttpStatus.ACCEPTED).location(`/jobs/${job.token}`);

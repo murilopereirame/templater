@@ -21,7 +21,7 @@ import type {
   RenderJobData,
   RenderJobResult,
 } from './jobs.types.js';
-import { RedisClient } from './redis.provider.js';
+import { RedisClient } from '../redis/redis.client.js';
 
 /**
  * Renders queued jobs, on every replica with RENDER_WORKER=true. The file goes

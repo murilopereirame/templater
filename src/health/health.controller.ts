@@ -1,7 +1,8 @@
 import { Controller, Get, Injectable } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
+import { SkipThrottle } from '@nestjs/throttler';
 import { StorageDisk } from '@nestjs/storage';
-import { RedisClient } from '../jobs/redis.provider.js';
+import { RedisClient } from '../redis/redis.client.js';
 import {
   HealthCheck,
   HealthCheckService,
@@ -44,6 +45,7 @@ export class RedisHealthIndicator {
 }
 
 @Public()
+@SkipThrottle()
 @Controller()
 export class HealthController {
   constructor(
