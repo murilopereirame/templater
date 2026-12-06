@@ -88,14 +88,14 @@ sequenceDiagram
   W-->>R: active / progress
   R-->>A: queue events (every replica)
   A-->>C: job { status: processing, etaSeconds }
-  W->>S: put results/<token>.png
+  W->>S: put results/{token}.png
   W->>R: completed + cleanup job (delay 15 min)
   R-->>A: completed
   A-->>C: job { status: completed, downloadUrl }
   C->>A: GET /jobs/:token/download
   A->>S: get file
   A-->>C: file
-  Note over R,S: 15 minutes later the cleanup job deletes the file<br/>and the job; both URLs then answer 404
+  Note over R,S: 15 minutes later the cleanup job deletes the file<br/>and the job, and both URLs then answer 404
 ```
 
 ## Configuration
