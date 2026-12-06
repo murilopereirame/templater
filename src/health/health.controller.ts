@@ -1,6 +1,7 @@
 import { Controller, Get, Injectable } from '@nestjs/common';
 import { Public } from '@nestjs/authentication';
 import { StorageDisk } from '@nestjs/storage';
+import { RedisClient } from '../jobs/redis.provider.js';
 import {
   HealthCheck,
   HealthCheckService,
@@ -25,6 +26,23 @@ export class StorageHealthIndicator {
   }
 }
 
+@Injectable()
+export class RedisHealthIndicator {
+  constructor(
+    private readonly indicators: HealthIndicatorService,
+    private readonly redis: RedisClient,
+  ) {}
+
+  isHealthy(key: string) {
+    return this.indicators
+      .check(key)
+      .attempt(async () => {
+        await this.redis.ping();
+      })
+      .withTimeout('1s');
+  }
+}
+
 @Public()
 @Controller()
 export class HealthController {
@@ -32,6 +50,7 @@ export class HealthController {
     private readonly health: HealthCheckService,
     private readonly database: TypeOrmHealthIndicator,
     private readonly storage: StorageHealthIndicator,
+    private readonly redis: RedisHealthIndicator,
   ) {}
 
   /** Liveness: the process is up. Touches no dependency. */
@@ -40,13 +59,14 @@ export class HealthController {
     return { status: 'ok' };
   }
 
-  /** Readiness: Postgres and object storage answer. 503 otherwise. */
+  /** Readiness: Postgres, object storage and Redis answer. 503 otherwise. */
   @Get('ready')
   @HealthCheck()
   ready() {
     return this.health.check([
       () => this.database.pingCheck('database', { timeout: 1500 }),
       () => this.storage.isHealthy('storage'),
+      () => this.redis.isHealthy('redis'),
     ]);
   }
 }

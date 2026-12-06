@@ -1,0 +1,43 @@
+import type { RenderRequest } from '../render/render.schemas.js';
+
+export interface RenderJobData {
+  request: RenderRequest;
+  /** The key (or `admin`) that queued it: only it and the admin may see it. */
+  ownerId: string;
+}
+
+export interface RenderJobResult {
+  /** Key on the results disk. */
+  key: string;
+  filename: string;
+  contentType: string;
+  size: number;
+  expiresAt: string;
+}
+
+export interface CleanupJobData {
+  token: string;
+  key?: string;
+}
+
+export type JobStatus = 'queued' | 'processing' | 'completed' | 'failed';
+
+export interface JobView {
+  token: string;
+  status: JobStatus;
+  /** Jobs ahead of this one (queued only). */
+  position?: number;
+  /** Estimated seconds until the file is ready (queued and processing). */
+  etaSeconds?: number;
+  createdAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+  result?: {
+    downloadUrl: string;
+    filename: string;
+    contentType: string;
+    size: number;
+    expiresAt: string;
+  };
+}

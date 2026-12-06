@@ -4,8 +4,7 @@ Fill an HTML template with data and get it back as an image or PDF.
 NestJS + TypeScript, Postgres, Redis and S3-compatible storage, deployed on
 Docker Swarm.
 
-> Status: **step 2 of 4** (templates and rendering). Async jobs with
-> WebSockets and file expiry, then the MCP server, come next.
+> Status: **step 3 of 4** (async jobs). The MCP server comes next.
 
 ## How it fits together
 
@@ -14,7 +13,7 @@ Docker Swarm.
 | API (`src/`) | NestJS app, stateless, runs as several Swarm replicas |
 | Postgres | Template ids and their storage paths, API keys (hashed) |
 | S3 storage | Template files (`templates/`) and rendered results (`results/`) |
-| Redis | Job queue and cross-replica events (from step 3) |
+| Redis | BullMQ job queue for async renders, and their events across replicas |
 
 In production, storage is your own S3-compatible provider (AWS S3, R2, Wasabi,
 ...): the Swarm stack doesn't run one. For local development, `compose.yaml`
@@ -89,12 +88,66 @@ Templates can't load anything over the network unless `RENDER_ALLOW_NETWORK=true
 inline images and fonts as `data:` URLs. Errors: 400 invalid request, 404 unknown
 template, 422 Handlebars error, 504 render took longer than `RENDER_TIMEOUT_MS`.
 
+## Async rendering
+
+Add `?async=true` to `POST /render`: it answers `202 Accepted` at once, with a
+token (also in the `Location` header) instead of the file.
+
+```bash
+curl -X POST 'localhost:3000/render?async=true' -H "Authorization: Bearer $API_KEY" \
+  -H 'content-type: application/json' -d '{"templateId":"<id>","format":"pdf"}'
+# {"token":"9c14e481-...","status":"queued","position":3,"etaSeconds":4,"createdAt":"..."}
+```
+
+`GET /jobs/:token` reports the job:
+
+| `status` | Also has |
+| --- | --- |
+| `queued` | `position` (jobs ahead), `etaSeconds` |
+| `processing` | `etaSeconds` |
+| `completed` | `result`: `downloadUrl`, `filename`, `contentType`, `size`, `expiresAt` |
+| `failed` | `error` |
+
+`GET /jobs/:token/download` serves the file. Only the key that queued a job,
+and the admin, can see it (404 for anyone else).
+
+**Expiry:** `RESULT_TTL_SECONDS` (15 minutes by default) after a job finishes,
+its file is deleted and the job forgotten: both endpoints answer 404. The
+deletion is a delayed BullMQ job, so it survives restarts and runs once.
+
+**ETA:** the queue position, the number of renders all workers run at once, and
+a moving average of recent render times (2 s until measured).
+
+### Following a job over WebSocket
+
+Socket.IO namespace `/jobs`, WebSocket transport only. Authenticate with the
+API key in `auth.token` (or an `Authorization` header); a missing or invalid key
+fails the connection with `connect_error` "Unauthorized".
+
+```js
+import { io } from 'socket.io-client';
+
+const socket = io('https://templater.example.com/jobs', {
+  transports: ['websocket'],
+  auth: { token: process.env.API_KEY },
+});
+socket.on('job', (job) => {
+  // same shape as GET /jobs/:token; sent on start, progress, completion, failure
+  if (job.status === 'completed') download(job.result.downloadUrl);
+});
+const now = await socket.emitWithAck('subscribe', { token }); // current status
+```
+
+Every replica hears every job event from Redis and tells its own sockets, so
+clients can connect to any replica. Set `RENDER_WORKER=false` on replicas that
+should only serve the API.
+
 ## Endpoints so far
 
 | Method | Path | Who | |
 | --- | --- | --- | --- |
 | GET | `/health` | anyone | liveness |
-| GET | `/ready` | anyone | Postgres and storage reachable, else 503 |
+| GET | `/ready` | anyone | Postgres, storage and Redis reachable, else 503 |
 | POST | `/api-keys` | admin | create a client key |
 | GET | `/api-keys` | admin | list keys |
 | DELETE | `/api-keys/:id` | admin | revoke a key |
@@ -105,6 +158,10 @@ template, 422 Handlebars error, 504 render took longer than `RENDER_TIMEOUT_MS`.
 | PATCH | `/templates/:id` | admin | change name and/or html |
 | DELETE | `/templates/:id` | admin | delete |
 | POST | `/render` | any key | render, answer with the file |
+| POST | `/render?async=true` | any key | queue a render, answer 202 with a token |
+| GET | `/jobs/:token` | owner, admin | job status, position, ETA |
+| GET | `/jobs/:token/download` | owner, admin | the finished file |
+| WS | `/jobs` (Socket.IO) | any key | `subscribe` to a token, receive `job` events |
 
 ## Local development
 

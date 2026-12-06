@@ -83,6 +83,11 @@ export const envSchema = z.object({
   /** Largest template upload. */
   TEMPLATE_MAX_BYTES: z.coerce.number().int().positive().default(1_048_576),
 
+  /** Run the render worker in this process (turn off for API-only replicas). */
+  RENDER_WORKER: bool.default(true),
+  /** Async jobs accepted while this many are waiting; 503 beyond it. */
+  RENDER_QUEUE_LIMIT: z.coerce.number().int().positive().default(1000),
+
   /** How long rendered files are kept before they are deleted. */
   RESULT_TTL_SECONDS: z.coerce.number().int().positive().default(900),
 });
