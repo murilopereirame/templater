@@ -68,6 +68,21 @@ export const envSchema = z.object({
   /** Needed for SeaweedFS, MinIO and most self-hosted S3; leave false for AWS S3. */
   S3_FORCE_PATH_STYLE: bool.default(true),
 
+  /** Chromium used for rendering (the Docker image installs it here). */
+  CHROMIUM_PATH: z.string().default('/usr/bin/chromium'),
+  /** Pages rendered at once per replica. */
+  RENDER_CONCURRENCY: z.coerce.number().int().min(1).max(64).default(4),
+  /** Longest a single render may take, loading included. */
+  RENDER_TIMEOUT_MS: z.coerce.number().int().positive().default(15_000),
+  /** Viewport width when the request gives none. */
+  RENDER_DEFAULT_WIDTH: z.coerce.number().int().positive().default(1024),
+  /** Largest width or height, in CSS pixels, a render may produce. */
+  RENDER_MAX_DIMENSION: z.coerce.number().int().positive().default(8000),
+  /** Let templates load http(s) resources. Off: only inline and data: URLs. */
+  RENDER_ALLOW_NETWORK: bool.default(false),
+  /** Largest template upload. */
+  TEMPLATE_MAX_BYTES: z.coerce.number().int().positive().default(1_048_576),
+
   /** How long rendered files are kept before they are deleted. */
   RESULT_TTL_SECONDS: z.coerce.number().int().positive().default(900),
 });

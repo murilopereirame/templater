@@ -4,8 +4,8 @@ Fill an HTML template with data and get it back as an image or PDF.
 NestJS + TypeScript, Postgres, Redis and S3-compatible storage, deployed on
 Docker Swarm.
 
-> Status: **step 1 of 4** (foundation and auth). Template upload and
-> rendering, async jobs with WebSockets, and the MCP server come next.
+> Status: **step 2 of 4** (templates and rendering). Async jobs with
+> WebSockets and file expiry, then the MCP server, come next.
 
 ## How it fits together
 
@@ -49,6 +49,46 @@ curl localhost:3000/api-keys -H "Authorization: Bearer $ADMIN_API_KEY"          
 curl -X DELETE localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY"  # revoke
 ```
 
+## Templates
+
+A template is HTML with [Handlebars](https://handlebarsjs.com/guide/)
+expressions. Values are HTML-escaped (`{{name}}`); use `{{{html}}}` only for
+trusted markup. The admin manages templates; any key can list, read and render
+them. Postgres keeps each template's id, name and storage path; the HTML is
+stored in the bucket under `templates/<id>.hbs`.
+
+```bash
+curl -X POST localhost:3000/templates -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' \
+  -d '{"name":"invoice","html":"<div style=\"width:600px\">Hello {{customer.name}}</div>"}'
+```
+
+## Rendering
+
+```bash
+curl -X POST localhost:3000/render -H "Authorization: Bearer $API_KEY" \
+  -H 'content-type: application/json' -o invoice.png \
+  -d '{"templateId":"<id>","data":{"customer":{"name":"Ana"}},"format":"png"}'
+```
+
+| Field | Default | |
+| --- | --- | --- |
+| `templateId` | required | |
+| `data` | `{}` | values for the template |
+| `format` | `png` | `png`, `webp` or `pdf` |
+| `width`, `height` | content size | CSS pixels. Neither: cropped to the content. Width only: full content height. Both: exactly that size. |
+| `scale` | `1` | pixel ratio for PNG/WebP (`2` for retina) |
+| `quality` | `90` | WebP quality |
+| `transparent` | `false` | PNG/WebP without the white background |
+| `pageSize`, `landscape` | content size | PDF paper size: `A3`, `A4`, `A5`, `Letter`, `Legal` |
+| `filename` | template name | download name, without extension |
+
+The response is the file, with `Content-Disposition: attachment`.
+
+Templates can't load anything over the network unless `RENDER_ALLOW_NETWORK=true`:
+inline images and fonts as `data:` URLs. Errors: 400 invalid request, 404 unknown
+template, 422 Handlebars error, 504 render took longer than `RENDER_TIMEOUT_MS`.
+
 ## Endpoints so far
 
 | Method | Path | Who | |
@@ -58,6 +98,13 @@ curl -X DELETE localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API
 | POST | `/api-keys` | admin | create a client key |
 | GET | `/api-keys` | admin | list keys |
 | DELETE | `/api-keys/:id` | admin | revoke a key |
+| GET | `/templates` | any key | list templates |
+| GET | `/templates/:id` | any key | one template |
+| GET | `/templates/:id/source` | any key | its HTML |
+| POST | `/templates` | admin | create `{name, html}` |
+| PATCH | `/templates/:id` | admin | change name and/or html |
+| DELETE | `/templates/:id` | admin | delete |
+| POST | `/render` | any key | render, answer with the file |
 
 ## Local development
 
@@ -78,8 +125,11 @@ npm run start:dev
 docker compose --profile app up --build
 ```
 
+Rendering needs Chrome or Chromium: set `CHROMIUM_PATH` in `.env` when running
+from source.
+
 Tests: `npm test` (unit), `npm run test:e2e` (needs the compose dependencies
-running and migrated).
+running and migrated, and `CHROMIUM_PATH`).
 
 ## Deploying on Docker Swarm
 
