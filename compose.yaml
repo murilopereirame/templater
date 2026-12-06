@@ -33,16 +33,6 @@ services:
     depends_on: [seaweedfs]
     restart: on-failure
 
-  migrate:
-    profiles: [app]
-    build: .
-    image: templater:latest
-    command: ["node", "dist/database/migrate.js"]
-    env_file: [.env.docker]
-    secrets: [templater_admin_api_key, templater_db_password, templater_s3_secret_key]
-    depends_on: [postgres]
-    restart: on-failure
-
   api:
     profiles: [app]
     build: .
@@ -50,7 +40,7 @@ services:
     env_file: [.env.docker]
     secrets: [templater_admin_api_key, templater_db_password, templater_s3_secret_key]
     ports: ["3000:3000"]
-    depends_on: [postgres, redis, seaweedfs, migrate]
+    depends_on: [postgres, redis, seaweedfs]
 
 secrets:
   templater_admin_api_key:

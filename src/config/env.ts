@@ -55,6 +55,8 @@ export const envSchema = z.object({
   DATABASE_PASSWORD: z.string(),
   DATABASE_NAME: z.string().default('templater'),
   DATABASE_SSL: bool.default(false),
+  /** Apply pending migrations when the app starts (replicas take turns). */
+  DATABASE_MIGRATE_ON_START: bool.default(true),
 
   REDIS_URL: z.string().default('redis://localhost:6379'),
 

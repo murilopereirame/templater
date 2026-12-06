@@ -52,19 +52,6 @@ services:
       restart_policy:
         condition: on-failure
 
-  # Applies database migrations, then exits. Runs again on every deploy.
-  migrate:
-    image: ${TEMPLATER_IMAGE:-templater:latest}
-    command: ["node", "dist/database/migrate.js"]
-    environment: *app-env
-    secrets: *app-secrets
-    networks: [backend]
-    deploy:
-      restart_policy:
-        condition: on-failure
-        max_attempts: 10
-        delay: 5s
-
   postgres:
     image: postgres:17-alpine
     environment:
