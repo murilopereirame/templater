@@ -10,6 +10,7 @@ const base = {
 describe('resolveFileVariables', () => {
   const files: Record<string, string> = {
     '/run/secrets/admin': 'from-file\n',
+    '/run/secrets/db': ' p@ss:w/rd #%$\'"\\ \r\n',
   };
   const names = new Set(['ADMIN_API_KEY', 'DATABASE_PASSWORD']);
   const read = (path: string) => {
@@ -17,13 +18,22 @@ describe('resolveFileVariables', () => {
     return files[path];
   };
 
-  it('reads <NAME>_FILE into <NAME>, trimmed', () => {
+  it('reads <NAME>_FILE into <NAME>, without the final line break', () => {
     const env = resolveFileVariables(
       { ADMIN_API_KEY_FILE: '/run/secrets/admin' },
       names,
       read,
     );
     expect(env.ADMIN_API_KEY).toBe('from-file');
+  });
+
+  it('keeps special characters and spaces in a secret file', () => {
+    const env = resolveFileVariables(
+      { DATABASE_PASSWORD_FILE: '/run/secrets/db' },
+      names,
+      read,
+    );
+    expect(env.DATABASE_PASSWORD).toBe(' p@ss:w/rd #%$\'"\\ ');
   });
 
   it('keeps a value set directly', () => {
