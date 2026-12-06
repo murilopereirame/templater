@@ -14,10 +14,10 @@ import './principal.js';
 @Global()
 @Module({
   imports: [
-    AuthenticationModule.forRoot({ refreshToken: false }),
+    AuthenticationModule.forRoot({}),
     TypeOrmModule.forFeature([ApiKey]),
   ],
   providers: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
-  exports: [ApiKeyAuth, AdminOnlyGuard],
+  exports: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
 })
 export class AuthModule {}

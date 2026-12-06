@@ -6,7 +6,7 @@ import { AuthModule } from './auth/auth.module.js';
 import { validateEnv } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
-import { RenderModule } from './render/render.module.js';
+import { JobsModule } from './jobs/jobs.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
 
@@ -37,7 +37,7 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     HealthModule,
     ApiKeysModule,
     TemplatesModule,
-    RenderModule,
+    JobsModule,
   ],
 })
 export class AppModule {}

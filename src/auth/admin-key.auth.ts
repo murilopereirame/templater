@@ -11,8 +11,8 @@ import type { Principal } from './principal.js';
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
 
 /**
- * The admin account: `Authorization: Bearer <ADMIN_API_KEY>`, compared in
- * constant time. Anything else is left to the next provider (API keys).
+ * The admin account: `Authorization: Bearer <ADMIN_API_KEY>` (or socket.io
+ * `auth.token`), compared in constant time. Anything else is left to the next provider (API keys).
  */
 @Injectable()
 export class AdminKeyAuth extends AuthenticationProvider<Principal> {
@@ -28,13 +28,25 @@ export class AdminKeyAuth extends AuthenticationProvider<Principal> {
   }
 
   authenticate(context: ExecutionContext) {
-    const header = this.header(context, 'authorization');
-    const match = header?.match(/^Bearer\s+(.+)$/i);
-    if (!match) return null;
-    if (!timingSafeEqual(sha256(match[1].trim()), this.adminHash)) return null;
+    const token = this.token(context);
+    if (!token) return null;
+    if (!timingSafeEqual(sha256(token), this.adminHash)) return null;
     return {
       user: { id: 'admin', role: 'admin', name: 'admin' } satisfies Principal,
     };
+  }
+
+  /** `Authorization: Bearer <key>`, or socket.io's `handshake.auth.token`. */
+  private token(context: ExecutionContext): string | undefined {
+    const header = this.header(context, 'authorization');
+    if (header) return header.match(/^Bearer\s+(\S+)\s*$/i)?.[1];
+    if (context.getType() === 'ws') {
+      const token = context.switchToWs().getClient<{
+        handshake?: { auth?: { token?: unknown } };
+      }>()?.handshake?.auth?.token;
+      return typeof token === 'string' ? token : undefined;
+    }
+    return undefined;
   }
 
   challenge() {
