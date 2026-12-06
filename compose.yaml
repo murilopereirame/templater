@@ -21,7 +21,7 @@ services:
     image: chrislusf/seaweedfs:latest
     entrypoint: ["/bin/sh", "/start.sh"]
     volumes:
-      - ./deploy/seaweedfs.sh:/start.sh:ro
+      - ./dev/seaweedfs.sh:/start.sh:ro
       - seaweedfs-data:/data
     secrets: [templater_s3_secret_key]
     ports: ["8333:8333"]
@@ -29,7 +29,7 @@ services:
   storage-init:
     image: chrislusf/seaweedfs:latest
     entrypoint: ["/bin/sh", "/init.sh"]
-    volumes: ["./deploy/storage-init.sh:/init.sh:ro"]
+    volumes: ["./dev/storage-init.sh:/init.sh:ro"]
     depends_on: [seaweedfs]
     restart: on-failure
 

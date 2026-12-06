@@ -59,6 +59,12 @@ describe('validateEnv', () => {
     expect(env.RESULT_TTL_SECONDS).toBe(900);
   });
 
+  it('treats an empty S3_ENDPOINT as unset (AWS S3)', () => {
+    expect(
+      validateEnv({ ...base, S3_ENDPOINT: '' }).S3_ENDPOINT,
+    ).toBeUndefined();
+  });
+
   it('rejects a short admin key', () => {
     expect(() => validateEnv({ ...base, ADMIN_API_KEY: 'short' })).toThrow(
       /ADMIN_API_KEY/,
