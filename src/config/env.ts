@@ -1,0 +1,85 @@
+import { readFileSync } from 'node:fs';
+import { z } from 'zod';
+
+/**
+ * Every variable can also be given as `<NAME>_FILE`: a path whose contents
+ * become the value. This is how Docker Swarm secrets (mounted under
+ * /run/secrets) and other file-based secret stores reach the app. A variable
+ * set directly wins over its `_FILE` form. Only `names` are resolved, so
+ * unrelated `*_FILE` variables in the environment are left alone.
+ */
+export function resolveFileVariables(
+  env: Record<string, unknown>,
+  names: ReadonlySet<string>,
+  read: (path: string) => string = (path) => readFileSync(path, 'utf8'),
+): Record<string, unknown> {
+  const resolved: Record<string, unknown> = { ...env };
+  for (const [key, value] of Object.entries(env)) {
+    if (!key.endsWith('_FILE') || typeof value !== 'string' || !value) {
+      continue;
+    }
+    const name = key.slice(0, -'_FILE'.length);
+    if (!names.has(name)) continue;
+    if (resolved[name] !== undefined && resolved[name] !== '') continue;
+    try {
+      resolved[name] = read(value).trim();
+    } catch (error) {
+      throw new Error(
+        `${key}: cannot read ${value} (${(error as Error).message})`,
+      );
+    }
+  }
+  return resolved;
+}
+
+const bool = z
+  .enum(['true', 'false', '1', '0'])
+  .transform((value) => value === 'true' || value === '1');
+
+export const envSchema = z.object({
+  NODE_ENV: z
+    .enum(['development', 'production', 'test'])
+    .default('development'),
+  PORT: z.coerce.number().int().positive().default(3000),
+
+  /** The admin account's key. Manages API keys (and later, templates). */
+  ADMIN_API_KEY: z
+    .string()
+    .min(32, 'use at least 32 characters (e.g. `openssl rand -hex 32`)'),
+
+  DATABASE_HOST: z.string().default('localhost'),
+  DATABASE_PORT: z.coerce.number().int().positive().default(5432),
+  DATABASE_USER: z.string().default('templater'),
+  DATABASE_PASSWORD: z.string(),
+  DATABASE_NAME: z.string().default('templater'),
+  DATABASE_SSL: bool.default(false),
+
+  REDIS_URL: z.string().default('redis://localhost:6379'),
+
+  S3_ENDPOINT: z.url().optional(),
+  S3_REGION: z.string().default('us-east-1'),
+  S3_BUCKET: z.string().default('templater'),
+  S3_ACCESS_KEY_ID: z.string(),
+  S3_SECRET_ACCESS_KEY: z.string(),
+  /** Needed for SeaweedFS, MinIO and most self-hosted S3; leave false for AWS S3. */
+  S3_FORCE_PATH_STYLE: bool.default(true),
+
+  /** How long rendered files are kept before they are deleted. */
+  RESULT_TTL_SECONDS: z.coerce.number().int().positive().default(900),
+});
+
+export type Env = z.infer<typeof envSchema>;
+
+/** `ConfigModule`'s `validate`: resolves `_FILE` variables, then checks. */
+export function validateEnv(config: Record<string, unknown>): Env {
+  const result = envSchema.safeParse(
+    resolveFileVariables(config, new Set(Object.keys(envSchema.shape))),
+  );
+  if (!result.success) {
+    const lines = result.error.issues.map(
+      (issue) => `  ${issue.path.join('.')}: ${issue.message}`,
+    );
+    throw new Error(`Invalid environment:\n${lines.join('\n')}`);
+  }
+  return result.data;
+}

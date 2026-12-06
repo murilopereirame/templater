@@ -1,0 +1,67 @@
+import { resolveFileVariables, validateEnv } from './env.js';
+
+const base = {
+  ADMIN_API_KEY: 'a'.repeat(32),
+  DATABASE_PASSWORD: 'pw',
+  S3_ACCESS_KEY_ID: 'id',
+  S3_SECRET_ACCESS_KEY: 'secret',
+};
+
+describe('resolveFileVariables', () => {
+  const files: Record<string, string> = {
+    '/run/secrets/admin': 'from-file\n',
+  };
+  const names = new Set(['ADMIN_API_KEY', 'DATABASE_PASSWORD']);
+  const read = (path: string) => {
+    if (!(path in files)) throw new Error('ENOENT');
+    return files[path];
+  };
+
+  it('reads <NAME>_FILE into <NAME>, trimmed', () => {
+    const env = resolveFileVariables(
+      { ADMIN_API_KEY_FILE: '/run/secrets/admin' },
+      names,
+      read,
+    );
+    expect(env.ADMIN_API_KEY).toBe('from-file');
+  });
+
+  it('keeps a value set directly', () => {
+    const env = resolveFileVariables(
+      { ADMIN_API_KEY: 'direct', ADMIN_API_KEY_FILE: '/run/secrets/admin' },
+      names,
+      read,
+    );
+    expect(env.ADMIN_API_KEY).toBe('direct');
+  });
+
+  it('ignores *_FILE variables it does not know', () => {
+    const env = resolveFileVariables({ PIP_CONFIG_FILE: '/nope' }, names, read);
+    expect(env).toEqual({ PIP_CONFIG_FILE: '/nope' });
+  });
+
+  it('names the variable when the file is missing', () => {
+    expect(() =>
+      resolveFileVariables({ DATABASE_PASSWORD_FILE: '/nope' }, names, read),
+    ).toThrow(/DATABASE_PASSWORD_FILE/);
+  });
+});
+
+describe('validateEnv', () => {
+  it('applies defaults and coerces numbers and booleans', () => {
+    const env = validateEnv({
+      ...base,
+      PORT: '8080',
+      S3_FORCE_PATH_STYLE: 'false',
+    });
+    expect(env.PORT).toBe(8080);
+    expect(env.S3_FORCE_PATH_STYLE).toBe(false);
+    expect(env.RESULT_TTL_SECONDS).toBe(900);
+  });
+
+  it('rejects a short admin key', () => {
+    expect(() => validateEnv({ ...base, ADMIN_API_KEY: 'short' })).toThrow(
+      /ADMIN_API_KEY/,
+    );
+  });
+});

@@ -1,0 +1,65 @@
+# Local development: Postgres, Redis and SeaweedFS (S3) for `npm run start:dev`,
+# plus the app itself with `docker compose --profile app up --build`.
+# Secrets come from ./secrets/*.txt (see README), the same way Swarm mounts them.
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: templater
+      POSTGRES_DB: templater
+      POSTGRES_PASSWORD_FILE: /run/secrets/templater_db_password
+    secrets: [templater_db_password]
+    ports: ["5432:5432"]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+
+  redis:
+    image: redis:7-alpine
+    ports: ["6379:6379"]
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    entrypoint: ["/bin/sh", "/start.sh"]
+    volumes:
+      - ./deploy/seaweedfs.sh:/start.sh:ro
+      - seaweedfs-data:/data
+    secrets: [templater_s3_secret_key]
+    ports: ["8333:8333"]
+
+  storage-init:
+    image: chrislusf/seaweedfs:latest
+    entrypoint: ["/bin/sh", "/init.sh"]
+    volumes: ["./deploy/storage-init.sh:/init.sh:ro"]
+    depends_on: [seaweedfs]
+    restart: on-failure
+
+  migrate:
+    profiles: [app]
+    build: .
+    image: templater:latest
+    command: ["node", "dist/database/migrate.js"]
+    env_file: [.env.docker]
+    secrets: [templater_admin_api_key, templater_db_password, templater_s3_secret_key]
+    depends_on: [postgres]
+    restart: on-failure
+
+  api:
+    profiles: [app]
+    build: .
+    image: templater:latest
+    env_file: [.env.docker]
+    secrets: [templater_admin_api_key, templater_db_password, templater_s3_secret_key]
+    ports: ["3000:3000"]
+    depends_on: [postgres, redis, seaweedfs, migrate]
+
+secrets:
+  templater_admin_api_key:
+    file: ./secrets/admin_api_key.txt
+  templater_db_password:
+    file: ./secrets/db_password.txt
+  templater_s3_secret_key:
+    file: ./secrets/s3_secret_key.txt
+
+volumes:
+  postgres-data:
+  seaweedfs-data:
