@@ -141,7 +141,15 @@ curl -X POST localhost:3000/api-keys -H "Authorization: Bearer $ADMIN_API_KEY" \
 
 curl localhost:3000/api-keys -H "Authorization: Bearer $ADMIN_API_KEY"            # list
 curl -X DELETE localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY"  # revoke
+
+# rename, or change the expiry (null: never expires)
+curl -X PATCH localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"name":"billing","expiresAt":"2027-12-31"}'
 ```
+
+At creation, give `expiresInDays` or `expiresAt` (an ISO date or time in the
+future), or neither for a key that never expires. Revoked keys can't be
+changed. The panel's **API keys** page (admin only) does all of this.
 
 ## Templates
 
@@ -184,6 +192,9 @@ client keys can preview and render, the admin key can also change templates.
   Values are remembered per template in the browser.
 - **Edit** (admin): the HTML with a live preview, the fields it reads, and
   **Replace from file**. Leaving with unsaved changes asks first.
+- **API keys** (admin): create keys with a name and an optional expiry date
+  (the key is shown once, with a copy button), rename them, change or clear
+  their expiry, and revoke them.
 - **New** and **Upload** (admin): start from a starter template or an HTML
   file; dropping a file on the page does the same.
 
@@ -324,6 +335,7 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | GET | `/ready` | anyone | Postgres, storage and Redis reachable, else 503 |
 | POST | `/api-keys` | admin | create a client key |
 | GET | `/api-keys` | admin | list keys |
+| PATCH | `/api-keys/:id` | admin | rename, change expiry |
 | DELETE | `/api-keys/:id` | admin | revoke a key |
 | GET | `/templates` | any key | list templates |
 | GET | `/templates/:id` | any key | one template |

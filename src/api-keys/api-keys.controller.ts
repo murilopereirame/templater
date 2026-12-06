@@ -1,11 +1,13 @@
 import {
   Body,
+  ConflictException,
   Controller,
   Delete,
   Get,
   HttpCode,
   NotFoundException,
   Param,
+  Patch,
   Post,
   UseGuards,
 } from '@nestjs/common';
@@ -16,11 +18,36 @@ import { AdminOnlyGuard } from '../auth/admin-only.guard.js';
 import { ApiKeyAuth } from '../auth/api-key.auth.js';
 import { ApiKey } from '../database/entities.js';
 
-const createApiKeySchema = z.object({
-  name: z.string().trim().min(1).max(100),
-  /** Days until the key stops working. Omit for a key that never expires. */
-  expiresInDays: z.number().int().positive().max(3650).optional(),
-});
+const name = z.string().trim().min(1).max(100);
+
+/** A time in the future, as ISO 8601 (`2027-01-31T23:59:59Z`) or a date. */
+const futureDate = z
+  .union([z.iso.datetime({ offset: true }), z.iso.date()])
+  .transform((value) => new Date(value))
+  .refine((date) => date.getTime() > Date.now(), 'must be in the future');
+
+const createApiKeySchema = z
+  .object({
+    name,
+    /** Days until the key stops working. */
+    expiresInDays: z.number().int().positive().max(3650).optional(),
+    /** When the key stops working. Omit both for a key that never expires. */
+    expiresAt: futureDate.optional(),
+  })
+  .refine((body) => !(body.expiresInDays && body.expiresAt), {
+    message: 'give expiresInDays or expiresAt, not both',
+  });
+
+const updateApiKeySchema = z
+  .object({
+    name,
+    /** A new expiry, or null for a key that never expires. */
+    expiresAt: futureDate.nullable(),
+  })
+  .partial()
+  .refine((body) => body.name !== undefined || body.expiresAt !== undefined, {
+    message: 'give name, expiresAt or both',
+  });
 
 const toView = (key: ApiKey) => ({
   id: key.id,
@@ -47,7 +74,7 @@ export class ApiKeysController {
     const { key, id, hash } = this.apiKeyAuth.generate();
     const expiresAt = body.expiresInDays
       ? new Date(Date.now() + body.expiresInDays * 86_400_000)
-      : null;
+      : (body.expiresAt ?? null);
     const saved = await this.keys.save(
       this.keys.create({ id, hash, name: body.name, expiresAt }),
     );
@@ -59,6 +86,23 @@ export class ApiKeysController {
   async list() {
     const keys = await this.keys.find({ order: { createdAt: 'DESC' } });
     return keys.map(toView);
+  }
+
+  /** Renames a key or changes when it expires. Revoked keys stay revoked. */
+  @Patch(':id')
+  async update(
+    @Param('id') id: string,
+    @Body({ schema: updateApiKeySchema })
+    body: z.infer<typeof updateApiKeySchema>,
+  ) {
+    const key = await this.keys.findOneBy({ id });
+    if (!key) throw new NotFoundException();
+    if (key.revokedAt) {
+      throw new ConflictException('This key is revoked and cannot change');
+    }
+    if (body.name !== undefined) key.name = body.name;
+    if (body.expiresAt !== undefined) key.expiresAt = body.expiresAt;
+    return toView(await this.keys.save(key));
   }
 
   @Delete(':id')

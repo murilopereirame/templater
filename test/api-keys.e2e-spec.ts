@@ -76,6 +76,69 @@ describe('API keys (e2e)', () => {
       .expect(401);
   });
 
+  it('sets an expiry date at creation and changes name and expiry later', async () => {
+    const server = app.getHttpServer();
+    const inAYear = new Date(Date.now() + 365 * 86_400_000).toISOString();
+    const created = await request(server)
+      .post('/api-keys')
+      .set(admin)
+      .send({ name: 'dated', expiresAt: inAYear })
+      .expect(201);
+    const { id, key } = created.body as { id: string; key: string };
+    expect(created.body.expiresAt).toBe(inAYear);
+
+    await request(server)
+      .post('/api-keys')
+      .set(admin)
+      .send({ name: 'past', expiresAt: '2020-01-01' })
+      .expect(400);
+    await request(server)
+      .post('/api-keys')
+      .set(admin)
+      .send({ name: 'both', expiresAt: inAYear, expiresInDays: 3 })
+      .expect(400);
+
+    const renamed = await request(server)
+      .patch(`/api-keys/${id}`)
+      .set(admin)
+      .send({ name: 'renamed', expiresAt: null })
+      .expect(200);
+    expect(renamed.body).toMatchObject({ name: 'renamed', expiresAt: null });
+    const me = await request(server)
+      .get('/me')
+      .set('Authorization', `Bearer ${key}`)
+      .expect(200);
+    expect(me.body.name).toBe('renamed');
+
+    await request(server)
+      .patch(`/api-keys/${id}`)
+      .set(admin)
+      .send({ expiresAt: '2999-12-31' })
+      .expect(200);
+    await request(server)
+      .patch(`/api-keys/${id}`)
+      .set('Authorization', `Bearer ${key}`)
+      .send({ name: 'mine' })
+      .expect(403);
+    await request(server)
+      .patch(`/api-keys/${id}`)
+      .set(admin)
+      .send({})
+      .expect(400);
+
+    await request(server).delete(`/api-keys/${id}`).set(admin).expect(204);
+    await request(server)
+      .patch(`/api-keys/${id}`)
+      .set(admin)
+      .send({ name: 'back' })
+      .expect(409);
+    await request(server)
+      .patch('/api-keys/nope')
+      .set(admin)
+      .send({ name: 'x' })
+      .expect(404);
+  });
+
   it('validates the body', async () => {
     await request(app.getHttpServer())
       .post('/api-keys')
