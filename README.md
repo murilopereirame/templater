@@ -16,9 +16,9 @@ Docker Swarm.
 | S3 storage | Template files (`templates/`) and rendered results (`results/`) |
 | Redis | Job queue and cross-replica events (from step 3) |
 
-The stack ships with [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as
-the S3 store, because MinIO no longer publishes community Docker images. Any
-S3-compatible store works: point `S3_ENDPOINT` and the keys at it.
+In production, storage is your own S3-compatible provider (AWS S3, R2, Wasabi,
+...): the Swarm stack doesn't run one. For local development, `compose.yaml`
+runs [SeaweedFS](https://github.com/seaweedfs/seaweedfs) as a stand-in.
 
 ## Configuration
 
@@ -88,13 +88,23 @@ docker build -t templater:latest .   # push it to your registry, set TEMPLATER_I
 
 openssl rand -hex 32 | docker secret create templater_admin_api_key -
 openssl rand -hex 16 | docker secret create templater_db_password -
-openssl rand -hex 16 | docker secret create templater_s3_secret_key -
+printf %s "$YOUR_S3_SECRET_KEY" | docker secret create templater_s3_secret_key -
 
 TEMPLATER_IMAGE=registry.example.com/templater:1.0.0 \
+S3_ENDPOINT=https://s3.example.com S3_REGION=us-east-1 \
+S3_BUCKET=templater S3_ACCESS_KEY_ID=AKIA... \
   docker stack deploy -c deploy/docker-stack.yml templater
 ```
 
+Leave `S3_ENDPOINT` unset for AWS S3, and set `S3_FORCE_PATH_STYLE=false` for
+providers that only accept virtual-host URLs.
+
+**Before the first deploy, on your S3 provider:**
+
+1. Create the bucket (`S3_BUCKET`). The access key needs list, read, write and
+   delete on it.
+2. Recommended: a lifecycle rule that expires objects under `results/` after
+   1 day, as a backstop for the app's own 15-minute cleanup.
+
 The `migrate` service applies database migrations once per deploy (under a
 Postgres advisory lock), so API replicas never migrate at boot.
-`storage-init` creates the bucket and a 1-day expiry on `results/` as a
-backstop for the app's own 15-minute cleanup.

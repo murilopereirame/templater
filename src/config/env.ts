@@ -56,7 +56,11 @@ export const envSchema = z.object({
 
   REDIS_URL: z.string().default('redis://localhost:6379'),
 
-  S3_ENDPOINT: z.url().optional(),
+  /** Empty or unset for AWS S3. */
+  S3_ENDPOINT: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.url().optional(),
+  ),
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().default('templater'),
   S3_ACCESS_KEY_ID: z.string(),
