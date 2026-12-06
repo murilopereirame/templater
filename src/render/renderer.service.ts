@@ -3,6 +3,7 @@ import {
   GatewayTimeoutException,
   Injectable,
   Logger,
+  OnApplicationBootstrap,
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -33,7 +34,9 @@ const CONTENT_TYPES: Record<OutputFormat, string> = {
 
 /** Turns filled HTML into PNG, WebP or PDF with headless Chromium. */
 @Injectable()
-export class RendererService implements OnApplicationShutdown {
+export class RendererService
+  implements OnApplicationBootstrap, OnApplicationShutdown
+{
   private readonly logger = new Logger(RendererService.name);
   private readonly slots: Semaphore;
   private browser?: Promise<Browser>;
@@ -76,6 +79,15 @@ export class RendererService implements OnApplicationShutdown {
         await context.close().catch(() => undefined);
       }
     });
+  }
+
+  /**
+   * Starts Chromium with the app, so the first render doesn't pay for the
+   * launch (a few seconds on a cold machine). A failure here isn't fatal: it
+   * is logged, and the next render tries again.
+   */
+  async onApplicationBootstrap() {
+    await this.getBrowser().catch(() => undefined);
   }
 
   async onApplicationShutdown() {
