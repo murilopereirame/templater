@@ -176,6 +176,8 @@ function signOut(message) {
   localStorage.removeItem(KEY_STORAGE);
   $('app').hidden = true;
   $('who').hidden = true;
+  $('nav-templates').hidden = true;
+  $('nav-keys').hidden = true;
   $('sign-in').hidden = false;
   $('sign-in-error').hidden = !message;
   $('sign-in-error').textContent = message ?? '';
@@ -189,6 +191,7 @@ async function showApp() {
   $('who').hidden = false;
   $('who-name').textContent = state.me.name;
   $('who-role').textContent = state.me.role;
+  $('nav-templates').hidden = false;
   for (const el of document.querySelectorAll('.admin-only'))
     el.hidden = !isAdmin();
   await loadTemplates();
@@ -253,7 +256,11 @@ async function route() {
   const content = $('content');
   try {
     const match = hash.match(/^#\/t\/([0-9a-f-]{36})(\/edit)?$/);
-    if (hash === '#/new' && isAdmin()) {
+    $('nav-keys').classList.toggle('active', hash === '#/keys');
+    $('nav-templates').classList.toggle('active', hash !== '#/keys');
+    if (hash === '#/keys' && isAdmin()) {
+      await showKeys(content);
+    } else if (hash === '#/new' && isAdmin()) {
       showEditor(content, {
         name: pendingUpload?.name ?? '',
         html: pendingUpload?.html ?? STARTER,
@@ -1095,6 +1102,318 @@ async function startUpload(file) {
   } else {
     location.hash = '#/new';
   }
+}
+
+// --------------------------------------------------------------- API keys
+
+/** `YYYY-MM-DD` in local time, for a date input. */
+function toDateInput(value) {
+  if (!value) return '';
+  const d = new Date(value);
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/** A key picked to expire on a day stops working at the end of that day. */
+function fromDateInput(value) {
+  return value ? new Date(`${value}T23:59:59.999`).toISOString() : null;
+}
+
+function keyStatus(key) {
+  if (key.revokedAt) return ['Revoked', 'bad'];
+  if (key.expiresAt && new Date(key.expiresAt) <= new Date()) {
+    return ['Expired', 'bad'];
+  }
+  return ['Active', 'ok'];
+}
+
+async function showKeys(content) {
+  let showRevoked = false;
+  const tomorrow = toDateInput(Date.now() + 86_400_000);
+  const table = h('div', {});
+  const created = h('div', {});
+
+  const name = h('input', {
+    type: 'text',
+    required: true,
+    maxlength: 100,
+    placeholder: 'billing-service, zapier, …',
+  });
+  const expires = h('input', { type: 'date', min: tomorrow });
+  const createButton = h(
+    'button',
+    { class: 'primary', type: 'submit' },
+    'Create key',
+  );
+  const form = h(
+    'form',
+    { class: 'card' },
+    h('h2', {}, 'New key'),
+    h(
+      'div',
+      { class: 'row bottom' },
+      h('label', { class: 'grow' }, 'Name', name),
+      h(
+        'label',
+        {},
+        h(
+          'span',
+          {},
+          'Expires on ',
+          h('span', { class: 'type' }, 'leave empty for never'),
+        ),
+        expires,
+      ),
+      createButton,
+    ),
+  );
+  form.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    createButton.disabled = true;
+    try {
+      const key = await api('api-keys', {
+        method: 'POST',
+        body: {
+          name: name.value.trim(),
+          ...(expires.value && { expiresAt: fromDateInput(expires.value) }),
+        },
+      });
+      name.value = '';
+      expires.value = '';
+      showSecret(created, key);
+      await draw();
+    } catch (error) {
+      toast(error.message, true);
+    } finally {
+      createButton.disabled = false;
+    }
+  });
+
+  async function draw() {
+    const keys = await api('api-keys');
+    const visible = keys.filter((k) => showRevoked || !k.revokedAt);
+    const revokedCount = keys.length - keys.filter((k) => !k.revokedAt).length;
+    table.replaceChildren(
+      h(
+        'div',
+        { class: 'card' },
+        h(
+          'div',
+          { class: 'row' },
+          h('h2', {}, 'Keys'),
+          h('span', { class: 'spacer' }),
+          revokedCount
+            ? h(
+                'label',
+                { class: 'check' },
+                h('input', {
+                  type: 'checkbox',
+                  checked: showRevoked,
+                  onchange: (e) => (
+                    (showRevoked = e.target.checked),
+                    void draw()
+                  ),
+                }),
+                `Show revoked (${revokedCount})`,
+              )
+            : null,
+        ),
+        visible.length
+          ? h(
+              'table',
+              { class: 'keys' },
+              h(
+                'thead',
+                {},
+                h(
+                  'tr',
+                  {},
+                  ...['Name', 'Id', 'Created', 'Expires', 'Status', ''].map(
+                    (t) => h('th', {}, t),
+                  ),
+                ),
+              ),
+              h('tbody', {}, visible.map(keyRow)),
+            )
+          : h('p', { class: 'muted' }, 'No keys yet. Create one above.'),
+      ),
+    );
+  }
+
+  function keyRow(key) {
+    const [status, tone] = keyStatus(key);
+    if (key.revokedAt) {
+      return h(
+        'tr',
+        { class: 'revoked' },
+        h('td', {}, key.name),
+        h('td', {}, h('code', {}, key.id)),
+        h('td', {}, formatDate(key.createdAt)),
+        h('td', {}, key.expiresAt ? formatDate(key.expiresAt) : 'Never'),
+        h(
+          'td',
+          {},
+          h(
+            'span',
+            {
+              class: `badge ${tone}`,
+              title: `Revoked ${formatDate(key.revokedAt)}`,
+            },
+            status,
+          ),
+        ),
+        h('td', {}),
+      );
+    }
+    const nameInput = h('input', {
+      type: 'text',
+      value: key.name,
+      maxlength: 100,
+    });
+    const expiryInput = h('input', {
+      type: 'date',
+      min: tomorrow,
+      value: toDateInput(key.expiresAt),
+    });
+    const save = h(
+      'button',
+      { type: 'button', class: 'small primary', disabled: true },
+      'Save',
+    );
+    const changed = () =>
+      nameInput.value.trim() !== key.name ||
+      expiryInput.value !== toDateInput(key.expiresAt);
+    const sync = () => (save.disabled = !changed() || !nameInput.value.trim());
+    nameInput.addEventListener('input', sync);
+    expiryInput.addEventListener('input', sync);
+    save.addEventListener('click', async () => {
+      const body = {};
+      if (nameInput.value.trim() !== key.name)
+        body.name = nameInput.value.trim();
+      if (expiryInput.value !== toDateInput(key.expiresAt)) {
+        body.expiresAt = fromDateInput(expiryInput.value);
+      }
+      save.disabled = true;
+      try {
+        await api(`api-keys/${key.id}`, { method: 'PATCH', body });
+        toast(`Saved ${body.name ?? key.name}`);
+        await draw();
+      } catch (error) {
+        toast(error.message, true);
+        sync();
+      }
+    });
+    const revoke = h(
+      'button',
+      { type: 'button', class: 'small danger' },
+      'Revoke',
+    );
+    revoke.addEventListener('click', async () => {
+      const ok = await ask(
+        `Revoke "${key.name}"? Anything using this key stops working right away. This cannot be undone.`,
+        'Revoke',
+      );
+      if (!ok) return;
+      try {
+        await api(`api-keys/${key.id}`, { method: 'DELETE' });
+        toast(`Revoked ${key.name}`);
+        await draw();
+      } catch (error) {
+        toast(error.message, true);
+      }
+    });
+    return h(
+      'tr',
+      {},
+      h('td', {}, nameInput),
+      h('td', {}, h('code', {}, key.id)),
+      h('td', {}, formatDate(key.createdAt)),
+      h(
+        'td',
+        {},
+        h(
+          'div',
+          { class: 'row' },
+          expiryInput,
+          h(
+            'button',
+            {
+              type: 'button',
+              class: 'small ghost',
+              title: 'Never expires',
+              onclick: () => ((expiryInput.value = ''), sync()),
+            },
+            'Never',
+          ),
+        ),
+      ),
+      h('td', {}, h('span', { class: `badge ${tone}` }, status)),
+      h('td', {}, h('div', { class: 'row end' }, save, revoke)),
+    );
+  }
+
+  content.replaceChildren(
+    h(
+      'div',
+      {},
+      h('h1', {}, 'API keys'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Client keys can list, preview and render templates. Only the admin key changes templates and keys.',
+      ),
+    ),
+    form,
+    created,
+    table,
+  );
+  await draw();
+}
+
+/** The whole key, shown once right after it's created. */
+function showSecret(box, key) {
+  const value = h('input', {
+    type: 'text',
+    readonly: true,
+    value: key.key,
+    class: 'code',
+  });
+  value.style.fontFamily = 'ui-monospace, Menlo, Consolas, monospace';
+  box.replaceChildren(
+    h(
+      'div',
+      { class: 'card secret' },
+      h('h2', {}, `Key for ${key.name}`),
+      h(
+        'p',
+        {},
+        'Copy it now: it is shown only once and cannot be recovered. Create a new key if you lose it.',
+      ),
+      h(
+        'div',
+        { class: 'row' },
+        h('div', { class: 'spacer' }, value),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'primary',
+            onclick: () =>
+              navigator.clipboard
+                .writeText(key.key)
+                .then(() => toast('Key copied')),
+          },
+          'Copy',
+        ),
+        h(
+          'button',
+          { type: 'button', onclick: () => box.replaceChildren() },
+          'Done',
+        ),
+      ),
+    ),
+  );
+  value.select();
 }
 
 // ------------------------------------------------------------------ start

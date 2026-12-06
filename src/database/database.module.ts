@@ -4,6 +4,7 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import type { Env } from '../config/env.js';
 import { isWrongPassword, wrongPasswordHint } from './connection-error.js';
 import { dataSourceOptions } from './data-source-options.js';
+import { MigrateOnStart } from './migrate-on-start.js';
 
 @Module({
   imports: [
@@ -29,5 +30,6 @@ import { dataSourceOptions } from './data-source-options.js';
       }),
     }),
   ],
+  providers: [MigrateOnStart],
 })
 export class DatabaseModule {}

@@ -30,7 +30,6 @@ flowchart LR
 
   subgraph swarm["Docker Swarm"]
     api["API replicas<br/>NestJS + Chromium"]
-    migrate["migrate<br/>(one-shot)"]
     pg[("Postgres<br/>templates, API keys")]
     redis[("Redis<br/>job queue, events,<br/>rate limits")]
   end
@@ -40,7 +39,6 @@ flowchart LR
   api -- "template id → path,<br/>key lookups" --> pg
   api -- "queue jobs, job events,<br/>counters" --> redis
   api -- "read templates,<br/>store results" --> s3
-  migrate --> pg
 ```
 
 ### Rendering a template
@@ -121,7 +119,7 @@ need care:
   line break is dropped. `printf %s 'p#ss w$rd' | docker secret create
   templater_db_password -`
 
-If Postgres rejects the password, the app and `migrate` stop at once with
+If Postgres rejects the password, the app and `npm run migrate` stop at once with
 this hint instead of retrying.
 
 ## Authentication
@@ -141,7 +139,15 @@ curl -X POST localhost:3000/api-keys -H "Authorization: Bearer $ADMIN_API_KEY" \
 
 curl localhost:3000/api-keys -H "Authorization: Bearer $ADMIN_API_KEY"            # list
 curl -X DELETE localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY"  # revoke
+
+# rename, or change the expiry (null: never expires)
+curl -X PATCH localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"name":"billing","expiresAt":"2027-12-31"}'
 ```
+
+At creation, give `expiresInDays` or `expiresAt` (an ISO date or time in the
+future), or neither for a key that never expires. Revoked keys can't be
+changed. The panel's **API keys** page (admin only) does all of this.
 
 ## Templates
 
@@ -184,6 +190,9 @@ client keys can preview and render, the admin key can also change templates.
   Values are remembered per template in the browser.
 - **Edit** (admin): the HTML with a live preview, the fields it reads, and
   **Replace from file**. Leaving with unsaved changes asks first.
+- **API keys** (admin): create keys with a name and an optional expiry date
+  (the key is shown once, with a copy button), rename them, change or clear
+  their expiry, and revoke them.
 - **New** and **Upload** (admin): start from a starter template or an HTML
   file; dropping a file on the page does the same.
 
@@ -324,6 +333,7 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | GET | `/ready` | anyone | Postgres, storage and Redis reachable, else 503 |
 | POST | `/api-keys` | admin | create a client key |
 | GET | `/api-keys` | admin | list keys |
+| PATCH | `/api-keys/:id` | admin | rename, change expiry |
 | DELETE | `/api-keys/:id` | admin | revoke a key |
 | GET | `/templates` | any key | list templates |
 | GET | `/templates/:id` | any key | one template |
@@ -354,8 +364,7 @@ openssl rand -hex 16 > secrets/s3_secret_key.txt
 docker compose up -d postgres redis seaweedfs storage-init
 cp .env.example .env   # set ADMIN_API_KEY, DATABASE_PASSWORD, S3_SECRET_ACCESS_KEY from secrets/
 npm ci
-npm run build && npm run migrate
-npm run start:dev
+npm run start:dev      # applies migrations as it starts
 
 # or everything in containers (uses .env.docker and the secrets above)
 docker compose --profile app up --build
@@ -365,7 +374,7 @@ Rendering needs Chrome or Chromium: set `CHROMIUM_PATH` in `.env` when running
 from source.
 
 Tests: `npm test` (unit), `npm run test:e2e` (needs the compose dependencies
-running and migrated, and `CHROMIUM_PATH`).
+running, and `CHROMIUM_PATH`).
 
 ## CI and the Docker image
 
@@ -412,5 +421,10 @@ providers that only accept virtual-host URLs.
 2. Recommended: a lifecycle rule that expires objects under `results/` after
    1 day, as a backstop for the app's own 15-minute cleanup.
 
-The `migrate` service applies database migrations once per deploy (under a
-Postgres advisory lock), so API replicas never migrate at boot.
+Each replica applies pending database migrations when it starts, before it
+takes requests. A Postgres advisory lock makes replicas that start together
+take turns, so the first one migrates and the rest find nothing to do; a failed
+migration stops the replica, and with `failure_action: rollback` the update is
+rolled back. To migrate by hand instead, set `DATABASE_MIGRATE_ON_START=false`
+and run `node dist/database/migrate.js` (or `npm run migrate`) with the same
+settings; it takes the same lock.

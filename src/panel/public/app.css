@@ -157,6 +157,19 @@ button:disabled {
   border-bottom: 1px solid var(--line);
   background: var(--panel);
 }
+.topnav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.topnav a:not(.brand) {
+  color: var(--muted);
+  text-decoration: none;
+}
+.topnav a.active {
+  color: var(--text);
+  font-weight: 600;
+}
 .brand {
   font-weight: 700;
   color: var(--text);
@@ -403,4 +416,56 @@ dialog {
 .drop {
   outline: 3px dashed var(--accent);
   outline-offset: -8px;
+}
+
+/* API keys */
+table.keys {
+  width: 100%;
+  border-collapse: collapse;
+}
+table.keys th,
+table.keys td {
+  text-align: left;
+  padding: 8px 6px;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+}
+table.keys th {
+  color: var(--muted);
+  font-weight: 500;
+  font-size: 12px;
+}
+table.keys tr.revoked {
+  opacity: 0.55;
+}
+table.keys input[type='date'] {
+  width: auto;
+}
+.badge.ok {
+  background: #e3f4ea;
+  color: #1f7a45;
+}
+.badge.bad {
+  background: #fbe4e2;
+  color: #a5332b;
+}
+@media (prefers-color-scheme: dark) {
+  .badge.ok {
+    background: #1d3a2a;
+    color: #7fd5a2;
+  }
+  .badge.bad {
+    background: #3e2220;
+    color: #f0a19a;
+  }
+}
+.secret {
+  border-left: 4px solid var(--accent);
+}
+.row.bottom {
+  align-items: flex-end;
+}
+.grow {
+  flex: 1;
+  min-width: 200px;
 }
