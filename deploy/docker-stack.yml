@@ -1,0 +1,134 @@
+# Docker Swarm stack. Create the secrets once, then deploy:
+#
+#   openssl rand -hex 32 | docker secret create templater_admin_api_key -
+#   openssl rand -hex 24 | docker secret create templater_db_password -
+#   openssl rand -hex 24 | docker secret create templater_s3_secret_key -
+#   docker stack deploy -c deploy/docker-stack.yml templater
+#
+# Non-secret settings can also go in an env file: uncomment `env_file`.
+
+x-app-env: &app-env
+  NODE_ENV: production
+  PORT: "3000"
+  ADMIN_API_KEY_FILE: /run/secrets/templater_admin_api_key
+  DATABASE_HOST: postgres
+  DATABASE_USER: templater
+  DATABASE_NAME: templater
+  DATABASE_PASSWORD_FILE: /run/secrets/templater_db_password
+  REDIS_URL: redis://redis:6379
+  S3_ENDPOINT: http://seaweedfs:8333
+  S3_BUCKET: templater
+  S3_ACCESS_KEY_ID: templater
+  S3_SECRET_ACCESS_KEY_FILE: /run/secrets/templater_s3_secret_key
+  RESULT_TTL_SECONDS: "900"
+
+x-app-secrets: &app-secrets
+  - templater_admin_api_key
+  - templater_db_password
+  - templater_s3_secret_key
+
+services:
+  api:
+    image: ${TEMPLATER_IMAGE:-templater:latest}
+    environment: *app-env
+    # env_file: ./templater.env
+    secrets: *app-secrets
+    ports:
+      - "3000:3000"
+    networks: [backend]
+    deploy:
+      replicas: 2
+      update_config:
+        order: start-first
+        failure_action: rollback
+      restart_policy:
+        condition: on-failure
+
+  # Applies database migrations, then exits. Runs again on every deploy.
+  migrate:
+    image: ${TEMPLATER_IMAGE:-templater:latest}
+    command: ["node", "dist/database/migrate.js"]
+    environment: *app-env
+    secrets: *app-secrets
+    networks: [backend]
+    deploy:
+      restart_policy:
+        condition: on-failure
+        max_attempts: 10
+        delay: 5s
+
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: templater
+      POSTGRES_DB: templater
+      POSTGRES_PASSWORD_FILE: /run/secrets/templater_db_password
+    secrets: [templater_db_password]
+    volumes: [postgres-data:/var/lib/postgresql/data]
+    networks: [backend]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes: [redis-data:/data]
+    networks: [backend]
+    deploy:
+      replicas: 1
+
+  # S3-compatible object storage. Swap for AWS S3, R2, etc. by pointing
+  # S3_ENDPOINT/S3_ACCESS_KEY_ID/S3_SECRET_ACCESS_KEY_FILE at it instead.
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    entrypoint: ["/bin/sh", "/start.sh"]
+    configs:
+      - source: seaweedfs_start
+        target: /start.sh
+    secrets: [templater_s3_secret_key]
+    volumes: [seaweedfs-data:/data]
+    networks: [backend]
+    deploy:
+      replicas: 1
+      placement:
+        constraints: [node.role == manager]
+
+  # Creates the bucket and a 1-day TTL on results/ (a backstop: the app
+  # deletes results itself after RESULT_TTL_SECONDS). Exits when done.
+  storage-init:
+    image: chrislusf/seaweedfs:latest
+    entrypoint: ["/bin/sh", "/init.sh"]
+    configs:
+      - source: storage_init
+        target: /init.sh
+    networks: [backend]
+    deploy:
+      restart_policy:
+        condition: on-failure
+        max_attempts: 10
+        delay: 5s
+
+configs:
+  seaweedfs_start:
+    file: ./seaweedfs.sh
+  storage_init:
+    file: ./storage-init.sh
+
+secrets:
+  templater_admin_api_key:
+    external: true
+  templater_db_password:
+    external: true
+  templater_s3_secret_key:
+    external: true
+
+volumes:
+  postgres-data:
+  redis-data:
+  seaweedfs-data:
+
+networks:
+  backend:
+    driver: overlay
