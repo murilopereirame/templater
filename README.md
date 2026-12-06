@@ -109,6 +109,21 @@ All settings are environment variables, validated at startup
 3. `<NAME>_FILE`: any variable can point to a file holding its value, which is
    how Docker secrets (`/run/secrets/...`) are used. A value set directly wins.
 
+**Passwords with special characters.** Any character works, but env files
+need care:
+
+- In `.env` and other env files, put a value with a `#` or spaces in single
+  quotes: `DATABASE_PASSWORD='p#ss w$rd'`. Unquoted, everything from the `#` on
+  is read as a comment, and Postgres then rejects the shortened password.
+- Docker Compose replaces `$` in `compose.yaml` and in `env_file` files unless
+  the value is in single quotes; elsewhere write `$$` for a `$`.
+- A `<NAME>_FILE` secret avoids both: the file is used as is, only a final
+  line break is dropped. `printf %s 'p#ss w$rd' | docker secret create
+  templater_db_password -`
+
+If Postgres rejects the password, the app and `migrate` stop at once with
+this hint instead of retrying.
+
 ## Authentication
 
 Every request needs `Authorization: Bearer <key>`, except `/health`, `/ready`

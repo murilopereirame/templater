@@ -22,7 +22,9 @@ export function resolveFileVariables(
     if (!names.has(name)) continue;
     if (resolved[name] !== undefined && resolved[name] !== '') continue;
     try {
-      resolved[name] = read(value).trim();
+      // Only the line break `echo` or an editor adds: spaces and every other
+      // character are part of the secret.
+      resolved[name] = read(value).replace(/\r?\n$/, '');
     } catch (error) {
       throw new Error(
         `${key}: cannot read ${value} (${(error as Error).message})`,
