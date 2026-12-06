@@ -79,6 +79,15 @@ describe('validateEnv', () => {
     ]);
   });
 
+  it('rejects empty S3 keys instead of signing with them', () => {
+    expect(() => validateEnv({ ...base, S3_SECRET_ACCESS_KEY: '  ' })).toThrow(
+      /S3_SECRET_ACCESS_KEY.*is empty/,
+    );
+    expect(() => validateEnv({ ...base, S3_ACCESS_KEY_ID: '' })).toThrow(
+      /S3_ACCESS_KEY_ID.*is empty/,
+    );
+  });
+
   it('applies defaults and coerces numbers and booleans', () => {
     const env = validateEnv({
       ...base,

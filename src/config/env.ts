@@ -68,8 +68,14 @@ export const envSchema = z.object({
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().default('templater'),
   /** S3 keys never contain whitespace: stray spaces from copying are dropped. */
-  S3_ACCESS_KEY_ID: z.string().trim(),
-  S3_SECRET_ACCESS_KEY: z.string().trim(),
+  S3_ACCESS_KEY_ID: z
+    .string()
+    .trim()
+    .min(1, 'is empty: set it or S3_ACCESS_KEY_ID_FILE'),
+  S3_SECRET_ACCESS_KEY: z
+    .string()
+    .trim()
+    .min(1, 'is empty: set it or S3_SECRET_ACCESS_KEY_FILE'),
   /** Needed for SeaweedFS, MinIO and most self-hosted S3; leave false for AWS S3. */
   S3_FORCE_PATH_STYLE: bool.default(true),
 
