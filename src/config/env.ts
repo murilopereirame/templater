@@ -22,9 +22,9 @@ export function resolveFileVariables(
     if (!names.has(name)) continue;
     if (resolved[name] !== undefined && resolved[name] !== '') continue;
     try {
-      // Only the line break `echo` or an editor adds: spaces and every other
-      // character are part of the secret.
-      resolved[name] = read(value).replace(/\r?\n$/, '');
+      // Only the line breaks `echo` or an editor adds at the end: spaces and
+      // every other character are part of the secret.
+      resolved[name] = read(value).replace(/[\r\n]+$/, '');
     } catch (error) {
       throw new Error(
         `${key}: cannot read ${value} (${(error as Error).message})`,
@@ -67,8 +67,15 @@ export const envSchema = z.object({
   ),
   S3_REGION: z.string().default('us-east-1'),
   S3_BUCKET: z.string().default('templater'),
-  S3_ACCESS_KEY_ID: z.string(),
-  S3_SECRET_ACCESS_KEY: z.string(),
+  /** S3 keys never contain whitespace: stray spaces from copying are dropped. */
+  S3_ACCESS_KEY_ID: z
+    .string()
+    .trim()
+    .min(1, 'is empty: set it or S3_ACCESS_KEY_ID_FILE'),
+  S3_SECRET_ACCESS_KEY: z
+    .string()
+    .trim()
+    .min(1, 'is empty: set it or S3_SECRET_ACCESS_KEY_FILE'),
   /** Needed for SeaweedFS, MinIO and most self-hosted S3; leave false for AWS S3. */
   S3_FORCE_PATH_STYLE: bool.default(true),
 

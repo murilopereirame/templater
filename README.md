@@ -427,6 +427,15 @@ S3_BUCKET=templater S3_ACCESS_KEY_ID=AKIA... \
 Leave `S3_ENDPOINT` unset for AWS S3, and set `S3_FORCE_PATH_STYLE=false` for
 providers that only accept virtual-host URLs.
 
+**Cloudflare R2:** `S3_ENDPOINT=https://<ACCOUNT_ID>.r2.cloudflarestorage.com`
+(`<ACCOUNT_ID>.eu.r2.cloudflarestorage.com` for EU-jurisdiction buckets, no
+bucket in the URL), `S3_REGION=auto`, `S3_FORCE_PATH_STYLE=true`. Create an
+R2 API token with Object Read & Write on the bucket and use its **Access Key
+ID** (32 hex characters) and **Secret Access Key** (64 hex characters), not the
+token value: a token value or a region like `weur` makes every upload fail
+with `SignatureDoesNotMatch`. The app logs a warning at startup when the R2
+settings look wrong. Whitespace around the S3 keys is ignored.
+
 **Before the first deploy, on your S3 provider:**
 
 1. Create the bucket (`S3_BUCKET`). The access key needs list, read, write and

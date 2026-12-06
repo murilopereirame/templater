@@ -1,7 +1,8 @@
-import { Module } from '@nestjs/common';
+import { Logger, Module } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { S3Disk, StorageModule as NestStorageModule } from '@nestjs/storage';
 import type { Env } from '../config/env.js';
+import { storageWarnings } from './provider-checks.js';
 
 /**
  * One S3-compatible bucket, two disks:
@@ -13,6 +14,15 @@ import type { Env } from '../config/env.js';
     NestStorageModule.forRootAsync({
       inject: [ConfigService],
       useFactory: (config: ConfigService<Env, true>) => {
+        const logger = new Logger('Storage');
+        for (const warning of storageWarnings({
+          S3_ENDPOINT: config.get('S3_ENDPOINT'),
+          S3_REGION: config.get('S3_REGION'),
+          S3_ACCESS_KEY_ID: config.get('S3_ACCESS_KEY_ID'),
+          S3_SECRET_ACCESS_KEY: config.get('S3_SECRET_ACCESS_KEY'),
+        })) {
+          logger.warn(warning);
+        }
         const shared = {
           bucket: config.get('S3_BUCKET'),
           region: config.get('S3_REGION'),
