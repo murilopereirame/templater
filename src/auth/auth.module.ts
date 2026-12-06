@@ -5,6 +5,7 @@ import { ApiKey } from '../database/entities.js';
 import { AdminKeyAuth } from './admin-key.auth.js';
 import { AdminOnlyGuard } from './admin-only.guard.js';
 import { ApiKeyAuth } from './api-key.auth.js';
+import { MeController } from './me.controller.js';
 import './principal.js';
 
 /**
@@ -17,6 +18,7 @@ import './principal.js';
     AuthenticationModule.forRoot({}),
     TypeOrmModule.forFeature([ApiKey]),
   ],
+  controllers: [MeController],
   providers: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
   exports: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
 })

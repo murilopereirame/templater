@@ -5,7 +5,7 @@ NestJS + TypeScript, Postgres, Redis and S3-compatible storage, deployed on
 Docker Swarm.
 
 > Status: all four planned steps are in: auth, templates and rendering, async
-> jobs, and the MCP server with rate limits.
+> jobs, and the MCP server with rate limits, plus a web panel at `/panel`.
 
 ## How it fits together
 
@@ -111,7 +111,8 @@ All settings are environment variables, validated at startup
 
 ## Authentication
 
-Every request needs `Authorization: Bearer <key>`, except `/health` and `/ready`.
+Every request needs `Authorization: Bearer <key>`, except `/health`, `/ready`
+and the panel's own files.
 
 - **Admin account**: the key is `ADMIN_API_KEY` (at least 32 characters).
   It manages client keys.
@@ -140,6 +141,42 @@ curl -X POST localhost:3000/templates -H "Authorization: Bearer $ADMIN_API_KEY" 
   -H 'content-type: application/json' \
   -d '{"name":"invoice","html":"<div style=\"width:600px\">Hello {{customer.name}}</div>"}'
 ```
+
+### Fields and preview
+
+`GET /templates/:id/fields` lists the values a template reads, found by
+parsing its Handlebars, with example data in the same shape. Types are `text`,
+`html` (`{{{raw}}}`), `boolean` (only used by `{{#if}}`/`{{#unless}}`),
+`object` and `list` (`{{#each}}`, with the fields of one item). Custom helpers
+and partials can hide fields from it.
+
+`POST /templates/preview` with `{html, data}` fills HTML (saved or not) without
+rendering it, and answers `{html, fields, sample}`. The panel uses it for its
+live preview.
+
+## Panel
+
+A web panel at **`/panel`** browses, previews and renders templates, and lets
+the admin create, upload, edit and delete them. Sign in with an API key:
+client keys can preview and render, the admin key can also change templates.
+
+![The panel rendering an invoice template](docs/panel.png)
+
+- **Fill & render**: a form built from the template's fields (text, lists you
+  add rows to, nested objects, checkboxes for `{{#if}}` flags), or raw JSON.
+  A live preview updates as you type; **Render** calls `POST /render` with the
+  chosen format, size and options and shows the file with a download link.
+  Values are remembered per template in the browser.
+- **Edit** (admin): the HTML with a live preview, the fields it reads, and
+  **Replace from file**. Leaving with unsaved changes asks first.
+- **New** and **Upload** (admin): start from a starter template or an HTML
+  file; dropping a file on the page does the same.
+
+The page is static, served by the app with a strict Content-Security-Policy.
+Previews are filled HTML in a sandboxed frame with scripts off, so a template
+that builds its content with JavaScript only shows it in the rendered file.
+The key stays in the browser tab (or in local storage with **Remember on this
+device**). Set `PANEL_ENABLED=false` to turn the panel off.
 
 ## Rendering
 
@@ -276,6 +313,8 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | GET | `/templates` | any key | list templates |
 | GET | `/templates/:id` | any key | one template |
 | GET | `/templates/:id/source` | any key | its HTML |
+| GET | `/templates/:id/fields` | any key | the values it reads, with example data |
+| POST | `/templates/preview` | any key | fill `{html, data}` without rendering |
 | POST | `/templates` | admin | create `{name, html}` |
 | PATCH | `/templates/:id` | admin | change name and/or html |
 | DELETE | `/templates/:id` | admin | delete |
@@ -285,6 +324,8 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | GET | `/jobs/:token/download` | owner, admin | the finished file |
 | WS | `/jobs` (Socket.IO) | any key | `subscribe` to a token, receive `job` events |
 | POST | `/mcp` | any key | MCP server (Streamable HTTP) |
+| GET | `/me` | any key | who the key belongs to and its role |
+| GET | `/panel/` | anyone | the web panel (its calls need a key) |
 
 ## Local development
 

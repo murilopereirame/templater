@@ -3,15 +3,22 @@ import {
   Injectable,
   NotFoundException,
   PayloadTooLargeException,
+  UnprocessableEntityException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectRepository } from '@nestjs/typeorm';
 import { InjectDisk, StorageDisk } from '@nestjs/storage';
+import Handlebars from 'handlebars';
 import { randomUUID } from 'node:crypto';
 import { QueryFailedError, Repository } from 'typeorm';
 import type { Env } from '../config/env.js';
 import { Template } from '../database/entities.js';
-import type { CreateTemplate, UpdateTemplate } from './templates.schemas.js';
+import { sampleData, templateFields } from './template-fields.js';
+import type {
+  CreateTemplate,
+  Preview,
+  UpdateTemplate,
+} from './templates.schemas.js';
 
 const UNIQUE_VIOLATION = '23505';
 
@@ -97,6 +104,34 @@ export class TemplatesService {
     await this.disk.delete(template.storagePath);
   }
 
+  /** The values the template reads, and example data in that shape. */
+  async fields(id: string) {
+    return this.describe(await this.source(await this.get(id)));
+  }
+
+  /**
+   * Fills HTML that may not be saved yet. Only Handlebars runs here, not
+   * Chromium: the panel shows the result in a sandboxed frame.
+   */
+  preview({ html, data }: Preview) {
+    this.checkSize(html);
+    const described = this.describe(html);
+    try {
+      return { html: Handlebars.create().compile(html)(data), ...described };
+    } catch (error) {
+      throw templateError(error);
+    }
+  }
+
+  private describe(html: string) {
+    try {
+      const fields = templateFields(html);
+      return { fields, sample: sampleData(fields) };
+    } catch (error) {
+      throw templateError(error);
+    }
+  }
+
   private checkSize(html: string) {
     if (Buffer.byteLength(html) > this.maxBytes) {
       throw new PayloadTooLargeException(
@@ -111,3 +146,8 @@ export class TemplatesService {
     });
   }
 }
+
+const templateError = (error: unknown) =>
+  new UnprocessableEntityException(
+    `Template error: ${(error as Error).message}`,
+  );

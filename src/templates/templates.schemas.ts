@@ -25,3 +25,10 @@ export const updateTemplateSchema = z
 export type UpdateTemplate = z.infer<typeof updateTemplateSchema>;
 
 export const templateIdSchema = z.uuid();
+
+/** Fills unsaved HTML with data, for a live preview while editing. */
+export const previewSchema = z.object({
+  html,
+  data: z.record(z.string(), z.unknown()).default({}),
+});
+export type Preview = z.infer<typeof previewSchema>;

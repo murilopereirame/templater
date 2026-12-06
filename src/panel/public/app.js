@@ -1,0 +1,1154 @@
+// Templater panel: plain browser JavaScript, no build step. Every call goes
+// to the same API that clients use, with the API key the user signs in with.
+
+const API = new URL('../', location.href);
+const KEY_STORAGE = 'templater.key';
+const STARTER = `<!doctype html>
+<html>
+  <head>
+    <style>
+      body { margin: 0; font-family: sans-serif; }
+      .card { width: 600px; padding: 32px; background: #1d3557; color: #fff; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>{{title}}</h1>
+      <p>{{subtitle}}</p>
+    </div>
+  </body>
+</html>
+`;
+
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  key: sessionStorage.getItem(KEY_STORAGE) ?? localStorage.getItem(KEY_STORAGE),
+  me: null,
+  templates: [],
+  /** Leaving the editor with changes asks first. */
+  dirty: false,
+  /** Blob URLs of rendered files, revoked when replaced. */
+  resultUrl: null,
+};
+
+// ---------------------------------------------------------------- helpers
+
+/** Builds an element. Text is always set as text, never parsed as HTML. */
+function h(tag, props = {}, ...children) {
+  const el = document.createElement(tag);
+  for (const [name, value] of Object.entries(props)) {
+    if (value === undefined || value === null) continue;
+    if (name.startsWith('on')) el.addEventListener(name.slice(2), value);
+    else if (name === 'class') el.className = value;
+    else if (name === 'value' || (name in el && typeof value !== 'string'))
+      el[name] = value;
+    else if (value !== false)
+      el.setAttribute(name, value === true ? '' : value);
+  }
+  for (const child of children.flat()) {
+    if (child === null || child === undefined || child === false) continue;
+    el.append(child instanceof Node ? child : String(child));
+  }
+  return el;
+}
+
+function toast(message, bad = false) {
+  const el = h(
+    'div',
+    { class: bad ? 'toast bad' : 'toast', role: 'status' },
+    message,
+  );
+  $('toasts').append(el);
+  setTimeout(() => el.remove(), bad ? 7000 : 3500);
+}
+
+function ask(message, ok = 'Delete') {
+  const dialog = $('dialog');
+  $('dialog-text').textContent = message;
+  $('dialog-ok').textContent = ok;
+  dialog.returnValue = '';
+  dialog.showModal();
+  return new Promise((resolve) =>
+    dialog.addEventListener(
+      'close',
+      () => resolve(dialog.returnValue === 'ok'),
+      {
+        once: true,
+      },
+    ),
+  );
+}
+
+function debounce(fn, ms) {
+  let timer;
+  return (...args) => {
+    clearTimeout(timer);
+    timer = setTimeout(() => fn(...args), ms);
+  };
+}
+
+class ApiError extends Error {
+  constructor(status, message, retryAfter) {
+    super(message);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
+/** Calls the API. JSON in and out unless `raw` asks for the Response. */
+async function api(
+  path,
+  { method = 'GET', body, raw = false, key = state.key } = {},
+) {
+  const res = await fetch(new URL(path, API), {
+    method,
+    headers: {
+      Authorization: `Bearer ${key}`,
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
+    },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!res.ok) {
+    let message = `${res.status} ${res.statusText}`;
+    try {
+      const err = await res.json();
+      const detail = Array.isArray(err.message)
+        ? err.message.join('\n')
+        : err.message;
+      if (detail) message = detail;
+    } catch {
+      // Not JSON: keep the status line.
+    }
+    if (res.status === 401 && key === state.key)
+      signOut('Your key was not accepted.');
+    throw new ApiError(res.status, message, res.headers.get('Retry-After'));
+  }
+  if (raw) return res;
+  if (res.status === 204) return undefined;
+  const type = res.headers.get('Content-Type') ?? '';
+  return type.includes('json') ? res.json() : res.text();
+}
+
+const isAdmin = () => state.me?.role === 'admin';
+
+function formatDate(value) {
+  return new Date(value).toLocaleString();
+}
+
+function formatBytes(n) {
+  return n < 1024
+    ? `${n} B`
+    : n < 1048576
+      ? `${(n / 1024).toFixed(1)} KB`
+      : `${(n / 1048576).toFixed(1)} MB`;
+}
+
+/** A template name from a file name: lowercase, dashes, no extension. */
+function nameFromFile(file) {
+  return (
+    file
+      .replace(/\.(html?|hbs|handlebars)$/i, '')
+      .toLowerCase()
+      .replace(/[^a-z0-9._-]+/g, '-')
+      .replace(/^[^a-z0-9]+/, '')
+      .slice(0, 100) || 'template'
+  );
+}
+
+// ------------------------------------------------------------ sign in/out
+
+async function signIn(key, remember) {
+  const me = await api('me', { key });
+  state.key = key;
+  state.me = me;
+  sessionStorage.setItem(KEY_STORAGE, key);
+  if (remember) localStorage.setItem(KEY_STORAGE, key);
+  else localStorage.removeItem(KEY_STORAGE);
+  await showApp();
+}
+
+function signOut(message) {
+  state.key = null;
+  state.me = null;
+  state.dirty = false;
+  sessionStorage.removeItem(KEY_STORAGE);
+  localStorage.removeItem(KEY_STORAGE);
+  $('app').hidden = true;
+  $('who').hidden = true;
+  $('sign-in').hidden = false;
+  $('sign-in-error').hidden = !message;
+  $('sign-in-error').textContent = message ?? '';
+  $('key').value = '';
+  $('key').focus();
+}
+
+async function showApp() {
+  $('sign-in').hidden = true;
+  $('app').hidden = false;
+  $('who').hidden = false;
+  $('who-name').textContent = state.me.name;
+  $('who-role').textContent = state.me.role;
+  for (const el of document.querySelectorAll('.admin-only'))
+    el.hidden = !isAdmin();
+  await loadTemplates();
+  await route();
+}
+
+// --------------------------------------------------------------- sidebar
+
+async function loadTemplates() {
+  state.templates = await api('templates');
+  drawList();
+}
+
+function drawList() {
+  const query = $('search').value.trim().toLowerCase();
+  const current = currentId();
+  const items = state.templates.filter(
+    (t) => t.name.includes(query) || t.id.startsWith(query),
+  );
+  $('templates').replaceChildren(
+    ...items.map((t) =>
+      h(
+        'li',
+        {},
+        h(
+          'a',
+          {
+            href: `#/t/${t.id}`,
+            class: t.id === current ? 'active' : '',
+            title: t.name,
+          },
+          t.name,
+        ),
+      ),
+    ),
+  );
+  $('empty-list').hidden = state.templates.length > 0;
+}
+
+// ---------------------------------------------------------------- routing
+
+function currentId() {
+  return location.hash.match(/^#\/t\/([0-9a-f-]{36})/)?.[1];
+}
+
+let lastHash = location.hash;
+
+async function route() {
+  if (!state.me) return;
+  const hash = location.hash;
+  if (state.dirty && hash !== lastHash) {
+    if (
+      !(await ask('You have unsaved changes. Leave without saving?', 'Leave'))
+    ) {
+      history.replaceState(null, '', lastHash || '#/');
+      return;
+    }
+  }
+  state.dirty = false;
+  lastHash = hash;
+  drawList();
+  const content = $('content');
+  try {
+    const match = hash.match(/^#\/t\/([0-9a-f-]{36})(\/edit)?$/);
+    if (hash === '#/new' && isAdmin()) {
+      showEditor(content, {
+        name: pendingUpload?.name ?? '',
+        html: pendingUpload?.html ?? STARTER,
+      });
+      pendingUpload = null;
+    } else if (match) {
+      const id = match[1];
+      const [meta, source] = await Promise.all([
+        api(`templates/${id}`),
+        api(`templates/${id}/source`),
+      ]);
+      if (match[2] && isAdmin()) showEditor(content, { ...meta, html: source });
+      else showUse(content, meta, source);
+    } else {
+      showHome(content);
+    }
+  } catch (error) {
+    content.replaceChildren(
+      h('div', { class: 'card' }, h('p', { class: 'error' }, error.message)),
+    );
+  }
+}
+
+function showHome(content) {
+  content.replaceChildren(
+    h(
+      'div',
+      { class: 'card' },
+      h('h1', {}, 'Templates'),
+      h(
+        'p',
+        { class: 'muted' },
+        state.templates.length
+          ? 'Pick a template on the left to fill it in and render it.'
+          : isAdmin()
+            ? 'Create a template or upload an HTML file to get started.'
+            : 'There are no templates yet. The admin can add them.',
+      ),
+      isAdmin()
+        ? h(
+            'p',
+            { class: 'muted' },
+            'Templates are HTML with Handlebars: {{name}} for text, {{{name}}} for raw HTML, {{#each items}}…{{/each}} for lists and {{#if flag}}…{{/if}} for conditions. You can also drop an HTML file anywhere on this page.',
+          )
+        : null,
+    ),
+  );
+}
+
+function header(meta, active) {
+  const tabs = [
+    h(
+      'a',
+      { href: `#/t/${meta.id}`, class: active === 'use' ? 'active' : '' },
+      'Fill & render',
+    ),
+  ];
+  if (isAdmin()) {
+    tabs.push(
+      h(
+        'a',
+        {
+          href: `#/t/${meta.id}/edit`,
+          class: active === 'edit' ? 'active' : '',
+        },
+        'Edit',
+      ),
+    );
+  }
+  return h(
+    'div',
+    {},
+    h(
+      'div',
+      { class: 'row' },
+      h('h1', {}, meta.name),
+      h('span', { class: 'spacer' }),
+      h(
+        'button',
+        {
+          class: 'small',
+          type: 'button',
+          title: 'Copy the template id',
+          onclick: () =>
+            navigator.clipboard
+              .writeText(meta.id)
+              .then(() => toast('Id copied')),
+        },
+        h('code', {}, meta.id),
+      ),
+      isAdmin()
+        ? h(
+            'button',
+            { class: 'danger', type: 'button', onclick: () => remove(meta) },
+            'Delete',
+          )
+        : null,
+    ),
+    h('p', { class: 'muted' }, `Updated ${formatDate(meta.updatedAt)}`),
+    h('nav', { class: 'tabs' }, tabs),
+  );
+}
+
+async function remove(meta) {
+  if (
+    !(await ask(`Delete the template "${meta.name}"? This cannot be undone.`))
+  )
+    return;
+  try {
+    await api(`templates/${meta.id}`, { method: 'DELETE' });
+    localStorage.removeItem(`templater.data.${meta.id}`);
+    toast(`Deleted ${meta.name}`);
+    state.dirty = false;
+    await loadTemplates();
+    location.hash = '#/';
+  } catch (error) {
+    toast(error.message, true);
+  }
+}
+
+// ----------------------------------------------------------- live preview
+
+/** The renderer's viewport width when a request gives none. */
+const PREVIEW_WIDTH = 1024;
+
+/**
+ * A sandboxed frame without scripts, so filled HTML can't reach the panel.
+ * It lays the page out at the renderer's default width and is scaled down to
+ * fit, so the preview wraps like the rendered file does.
+ */
+function previewFrame() {
+  const frame = h('iframe', {
+    sandbox: '',
+    title: 'Preview',
+    referrerpolicy: 'no-referrer',
+  });
+  const box = h('div', { class: 'frame' }, frame);
+  new ResizeObserver(() => {
+    const scale = Math.min(1, box.clientWidth / PREVIEW_WIDTH);
+    frame.style.width = `${PREVIEW_WIDTH}px`;
+    frame.style.height = `${box.clientHeight / scale}px`;
+    frame.style.transform = `scale(${scale})`;
+  }).observe(box);
+  box.frame = frame;
+  return box;
+}
+
+/**
+ * Fills `html` with `data` on the server and shows it in the frame.
+ * Answers the fields the template reads, or throws its error.
+ */
+async function preview(box, html, data) {
+  const result = await api('templates/preview', {
+    method: 'POST',
+    body: { html, data },
+  });
+  box.frame.srcdoc = result.html;
+  return result;
+}
+
+// ------------------------------------------------------- fill and render
+
+function savedData(id) {
+  try {
+    return JSON.parse(localStorage.getItem(`templater.data.${id}`) ?? 'null');
+  } catch {
+    return null;
+  }
+}
+
+function showUse(content, meta, source) {
+  const frame = previewFrame();
+  const error = h('p', { class: 'error', hidden: true });
+  const form = h('div', { class: 'card' });
+  const resultBox = h(
+    'div',
+    { class: 'result' },
+    h('p', { class: 'muted' }, 'Rendered files show up here.'),
+  );
+  let fields = [];
+  let sample = {};
+  let data = savedData(meta.id);
+  let mode = 'form';
+
+  const refresh = debounce(async () => {
+    localStorage.setItem(`templater.data.${meta.id}`, JSON.stringify(data));
+    try {
+      await preview(frame, source, data);
+      error.hidden = true;
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+    }
+  }, 250);
+
+  function drawForm() {
+    const json = h('textarea', {
+      class: 'code json',
+      spellcheck: false,
+      value: JSON.stringify(data, null, 2),
+    });
+    const jsonError = h('p', { class: 'error', hidden: true });
+    json.addEventListener('input', () => {
+      try {
+        const parsed = JSON.parse(json.value);
+        if (
+          typeof parsed !== 'object' ||
+          Array.isArray(parsed) ||
+          parsed === null
+        )
+          throw new Error('Give an object: { … }');
+        data = parsed;
+        jsonError.hidden = true;
+        refresh();
+      } catch (e) {
+        jsonError.textContent = e.message;
+        jsonError.hidden = false;
+      }
+    });
+    const body =
+      mode === 'json'
+        ? [json, jsonError]
+        : fields.length
+          ? fieldInputs(fields, data, refresh)
+          : [
+              h(
+                'p',
+                { class: 'muted' },
+                'This template reads no values. Use JSON to send some anyway.',
+              ),
+            ];
+    form.replaceChildren(
+      h(
+        'div',
+        { class: 'row' },
+        h('h2', {}, 'Values'),
+        h('span', { class: 'spacer' }),
+        h(
+          'nav',
+          { class: 'tabs' },
+          h(
+            'button',
+            {
+              type: 'button',
+              class: mode === 'form' ? 'active' : '',
+              onclick: () => ((mode = 'form'), drawForm()),
+            },
+            'Form',
+          ),
+          h(
+            'button',
+            {
+              type: 'button',
+              class: mode === 'json' ? 'active' : '',
+              onclick: () => ((mode = 'json'), drawForm()),
+            },
+            'JSON',
+          ),
+        ),
+      ),
+      ...body,
+      h(
+        'div',
+        { class: 'row' },
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'small',
+            onclick: () => (
+              (data = structuredClone(sample)),
+              drawForm(),
+              refresh()
+            ),
+          },
+          'Fill with examples',
+        ),
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'small',
+            onclick: () => ((data = {}), drawForm(), refresh()),
+          },
+          'Clear',
+        ),
+      ),
+    );
+  }
+
+  const options = renderOptions();
+  const renderButton = h(
+    'button',
+    { class: 'primary', type: 'button' },
+    'Render',
+  );
+  renderButton.addEventListener('click', async () => {
+    renderButton.disabled = true;
+    renderButton.textContent = 'Rendering…';
+    const started = performance.now();
+    try {
+      const res = await api('render', {
+        method: 'POST',
+        raw: true,
+        body: { templateId: meta.id, data, ...options.value() },
+      });
+      showResult(resultBox, res, await res.blob(), performance.now() - started);
+      previewTabs.select('result');
+    } catch (e) {
+      const wait = e.retryAfter ? ` Try again in ${e.retryAfter} s.` : '';
+      toast(`${e.message}${wait}`, true);
+    } finally {
+      renderButton.disabled = false;
+      renderButton.textContent = 'Render';
+    }
+  });
+
+  const previewTabs = switcher({
+    live: ['Live preview', h('div', {}, frame, error)],
+    result: ['Result', resultBox],
+  });
+
+  content.replaceChildren(
+    header(meta, 'use'),
+    h(
+      'div',
+      { class: 'split' },
+      h(
+        'div',
+        { class: 'col' },
+        form,
+        h(
+          'div',
+          { class: 'card' },
+          h('h2', {}, 'Output'),
+          options.el,
+          h('div', { class: 'row end' }, renderButton),
+        ),
+      ),
+      h('div', { class: 'card' }, previewTabs.el),
+    ),
+  );
+
+  // The fields and example values come with the first preview.
+  preview(frame, source, data ?? {})
+    .then((result) => {
+      fields = result.fields;
+      sample = result.sample;
+      if (!data) {
+        data = structuredClone(sample);
+        refresh();
+      }
+      drawForm();
+    })
+    .catch((e) => {
+      data ??= {};
+      mode = 'json';
+      drawForm();
+      error.textContent = e.message;
+      error.hidden = false;
+    });
+}
+
+/** Tabs over a few panes; `select(name)` switches. */
+function switcher(panes) {
+  const nav = h('nav', { class: 'tabs' });
+  const holder = h('div', {});
+  const select = (name) => {
+    for (const button of nav.children)
+      button.classList.toggle('active', button.dataset.name === name);
+    holder.replaceChildren(panes[name][1]);
+  };
+  for (const [name, [label]] of Object.entries(panes)) {
+    nav.append(
+      h(
+        'button',
+        { type: 'button', 'data-name': name, onclick: () => select(name) },
+        label,
+      ),
+    );
+  }
+  select(Object.keys(panes)[0]);
+  const el = h('div', { class: 'col' }, nav, holder);
+  return { el, select };
+}
+
+/** Inputs for each field, writing into `target` (mutated in place). */
+function fieldInputs(fields, target, changed) {
+  return fields.map((field) => {
+    const label = (text) =>
+      h('span', {}, text, ' ', h('span', { class: 'type' }, field.type));
+    switch (field.type) {
+      case 'boolean':
+        return h(
+          'label',
+          { class: 'check' },
+          h('input', {
+            type: 'checkbox',
+            checked: Boolean(target[field.name]),
+            onchange: (e) => (
+              (target[field.name] = e.target.checked),
+              changed()
+            ),
+          }),
+          field.name,
+        );
+      case 'html':
+        return h(
+          'label',
+          {},
+          label(field.name),
+          h('textarea', {
+            rows: 3,
+            value: stringOf(target[field.name]),
+            oninput: (e) => ((target[field.name] = e.target.value), changed()),
+          }),
+        );
+      case 'object': {
+        if (
+          typeof target[field.name] !== 'object' ||
+          target[field.name] === null
+        )
+          target[field.name] = {};
+        return h(
+          'fieldset',
+          {},
+          h('legend', {}, field.name),
+          fieldInputs(field.fields ?? [], target[field.name], changed),
+        );
+      }
+      case 'list':
+        return listInput(field, target, changed);
+      default:
+        return h(
+          'label',
+          {},
+          label(field.name),
+          h('input', {
+            type: 'text',
+            value: stringOf(target[field.name]),
+            oninput: (e) => ((target[field.name] = e.target.value), changed()),
+          }),
+        );
+    }
+  });
+}
+
+function stringOf(value) {
+  if (value === undefined || value === null) return '';
+  return typeof value === 'object' ? JSON.stringify(value) : String(value);
+}
+
+function listInput(field, target, changed) {
+  if (!Array.isArray(target[field.name])) target[field.name] = [];
+  const items = target[field.name];
+  const box = h('fieldset', {});
+  const draw = () => {
+    box.replaceChildren(
+      h(
+        'legend',
+        {},
+        `${field.name} `,
+        h('span', { class: 'type' }, `list of ${items.length}`),
+      ),
+      ...items.map((item, i) => {
+        const remove = h(
+          'button',
+          {
+            type: 'button',
+            class: 'small danger',
+            title: 'Remove',
+            onclick: () => (items.splice(i, 1), draw(), changed()),
+          },
+          '✕',
+        );
+        if (field.fields?.length) {
+          if (typeof item !== 'object' || item === null) items[i] = {};
+          return h(
+            'div',
+            { class: 'item' },
+            h('fieldset', {}, fieldInputs(field.fields, items[i], changed)),
+            remove,
+          );
+        }
+        return h(
+          'div',
+          { class: 'item' },
+          h('input', {
+            type: 'text',
+            value: stringOf(item),
+            oninput: (e) => ((items[i] = e.target.value), changed()),
+          }),
+          remove,
+        );
+      }),
+      h(
+        'div',
+        {},
+        h(
+          'button',
+          {
+            type: 'button',
+            class: 'small',
+            onclick: () => (
+              items.push(field.fields?.length ? {} : ''),
+              draw(),
+              changed()
+            ),
+          },
+          `Add to ${field.name}`,
+        ),
+      ),
+    );
+  };
+  draw();
+  return box;
+}
+
+/** The output settings, shaped like POST /render's options. */
+function renderOptions() {
+  const format = h(
+    'select',
+    {},
+    h('option', { value: 'png' }, 'PNG'),
+    h('option', { value: 'webp' }, 'WebP'),
+    h('option', { value: 'pdf' }, 'PDF'),
+  );
+  const width = h('input', { type: 'number', min: 1, placeholder: 'auto' });
+  const height = h('input', { type: 'number', min: 1, placeholder: 'auto' });
+  const scale = h('input', {
+    type: 'number',
+    min: 0.5,
+    max: 4,
+    step: 0.5,
+    value: '1',
+  });
+  const quality = h('input', { type: 'number', min: 1, max: 100, value: '90' });
+  const transparent = h('input', { type: 'checkbox' });
+  const pageSize = h(
+    'select',
+    {},
+    h('option', { value: '' }, 'Fit content'),
+    ...['A3', 'A4', 'A5', 'Letter', 'Legal'].map((s) =>
+      h('option', { value: s }, s),
+    ),
+  );
+  const landscape = h('input', { type: 'checkbox' });
+  const filename = h('input', { type: 'text', placeholder: 'template name' });
+
+  const forImages = [
+    h('label', {}, 'Scale', scale),
+    h('label', { class: 'check' }, transparent, 'Transparent'),
+  ];
+  const forWebp = [h('label', {}, 'Quality', quality)];
+  const forPdf = [
+    h('label', {}, 'Page size', pageSize),
+    h('label', { class: 'check' }, landscape, 'Landscape'),
+  ];
+  const sync = () => {
+    const f = format.value;
+    for (const el of forImages) el.hidden = f === 'pdf';
+    for (const el of forWebp) el.hidden = f !== 'webp';
+    for (const el of forPdf) el.hidden = f !== 'pdf';
+  };
+  format.addEventListener('change', sync);
+  sync();
+
+  const el = h(
+    'div',
+    { class: 'grid' },
+    h('label', {}, 'Format', format),
+    h('label', {}, 'Width (px)', width),
+    h('label', {}, 'Height (px)', height),
+    forImages,
+    forWebp,
+    forPdf,
+    h('label', {}, 'File name', filename),
+  );
+  const number = (input) =>
+    input.value === '' ? undefined : Number(input.value);
+  return {
+    el,
+    value: () => {
+      const f = format.value;
+      return {
+        format: f,
+        width: number(width),
+        height: number(height),
+        filename: filename.value.trim() || undefined,
+        ...(f !== 'pdf' && {
+          scale: number(scale) ?? 1,
+          transparent: transparent.checked,
+        }),
+        ...(f === 'webp' && { quality: number(quality) ?? 90 }),
+        ...(f === 'pdf' && {
+          pageSize: pageSize.value || undefined,
+          landscape: landscape.checked,
+        }),
+      };
+    },
+  };
+}
+
+function showResult(box, res, blob, ms) {
+  if (state.resultUrl) URL.revokeObjectURL(state.resultUrl);
+  const url = (state.resultUrl = URL.createObjectURL(blob));
+  const name =
+    res.headers.get('Content-Disposition')?.match(/filename="([^"]+)"/)?.[1] ??
+    'render';
+  const view =
+    blob.type === 'application/pdf'
+      ? h('iframe', { class: 'frame', src: url, title: name })
+      : h('img', { src: url, alt: name });
+  box.replaceChildren(
+    h(
+      'div',
+      { class: 'row' },
+      h(
+        'a',
+        { class: 'button primary', href: url, download: name },
+        `Download ${name}`,
+      ),
+      h(
+        'span',
+        { class: 'muted' },
+        `${formatBytes(blob.size)} in ${(ms / 1000).toFixed(1)} s`,
+      ),
+    ),
+    view,
+  );
+  if (view.tagName === 'IMG') {
+    view.addEventListener('load', () => {
+      box.firstChild.append(
+        h(
+          'span',
+          { class: 'muted' },
+          `${view.naturalWidth} × ${view.naturalHeight} px`,
+        ),
+      );
+    });
+  }
+}
+
+// ---------------------------------------------------------------- editor
+
+/** Set by Upload or a dropped file, read when #/new opens. */
+let pendingUpload = null;
+
+function showEditor(content, template) {
+  const isNew = !template.id;
+  const frame = previewFrame();
+  const error = h('p', { class: 'error', hidden: true });
+  const chips = h('div', { class: 'chips' });
+  const name = h('input', {
+    type: 'text',
+    value: template.name,
+    required: true,
+    placeholder: 'invoice, social-card, …',
+  });
+  const code = h('textarea', {
+    class: 'code',
+    spellcheck: false,
+    value: template.html,
+  });
+  const save = h(
+    'button',
+    { class: 'primary', type: 'button' },
+    isNew ? 'Create' : 'Save',
+  );
+  let data = (template.id && savedData(template.id)) ?? null;
+
+  const markDirty = () => {
+    state.dirty = name.value !== template.name || code.value !== template.html;
+  };
+
+  const refresh = debounce(async () => {
+    try {
+      const result = await preview(frame, code.value, data ?? {});
+      if (!data) {
+        // No saved values yet: show the template with example values.
+        await preview(frame, code.value, result.sample);
+      }
+      error.hidden = true;
+      chips.replaceChildren(
+        result.fields.length
+          ? h('span', { class: 'muted' }, 'Reads:')
+          : h('span', { class: 'muted' }, 'Reads no values.'),
+        ...describeFields(result.fields).map((f) => h('code', {}, f)),
+      );
+    } catch (e) {
+      error.textContent = e.message;
+      error.hidden = false;
+    }
+  }, 300);
+
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Tab' && !e.shiftKey) {
+      e.preventDefault();
+      code.setRangeText('  ', code.selectionStart, code.selectionEnd, 'end');
+      code.dispatchEvent(new Event('input'));
+    }
+    if ((e.metaKey || e.ctrlKey) && e.key === 's') {
+      e.preventDefault();
+      save.click();
+    }
+  });
+  code.addEventListener('input', () => (markDirty(), refresh()));
+  name.addEventListener('input', markDirty);
+
+  const load = h(
+    'label',
+    { class: 'button small' },
+    'Replace from file',
+    h('input', {
+      type: 'file',
+      accept: '.html,.htm,.hbs,.handlebars,text/html',
+      hidden: true,
+      onchange: async (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        code.value = await file.text();
+        if (!name.value) name.value = nameFromFile(file.name);
+        markDirty();
+        refresh();
+      },
+    }),
+  );
+
+  save.addEventListener('click', async () => {
+    save.disabled = true;
+    try {
+      if (isNew) {
+        const created = await api('templates', {
+          method: 'POST',
+          body: { name: name.value.trim(), html: code.value },
+        });
+        state.dirty = false;
+        toast(`Created ${created.name}`);
+        await loadTemplates();
+        location.hash = `#/t/${created.id}`;
+      } else {
+        const body = {};
+        if (name.value.trim() !== template.name) body.name = name.value.trim();
+        if (code.value !== template.html) body.html = code.value;
+        if (!Object.keys(body).length) {
+          toast('Nothing to save');
+          return;
+        }
+        const updated = await api(`templates/${template.id}`, {
+          method: 'PATCH',
+          body,
+        });
+        Object.assign(template, updated, { html: code.value });
+        state.dirty = false;
+        toast(`Saved ${updated.name}`);
+        await loadTemplates();
+        content.querySelector('h1').textContent = updated.name;
+      }
+    } catch (e) {
+      toast(e.message, true);
+    } finally {
+      save.disabled = false;
+    }
+  });
+
+  const top = isNew
+    ? h(
+        'div',
+        {},
+        h('h1', {}, 'New template'),
+        h(
+          'p',
+          { class: 'muted' },
+          'HTML with Handlebars expressions. The preview fills it with example values.',
+        ),
+      )
+    : header(template, 'edit');
+
+  content.replaceChildren(
+    top,
+    h(
+      'div',
+      { class: 'split' },
+      h(
+        'div',
+        { class: 'card' },
+        h('label', {}, 'Name', name),
+        h(
+          'div',
+          { class: 'row' },
+          h('h3', {}, 'HTML'),
+          h('span', { class: 'spacer' }),
+          load,
+        ),
+        code,
+        h(
+          'div',
+          { class: 'row' },
+          chips,
+          h('span', { class: 'spacer' }),
+          isNew
+            ? h('a', { class: 'button', href: '#/' }, 'Cancel')
+            : h('a', { class: 'button', href: `#/t/${template.id}` }, 'Close'),
+          save,
+        ),
+      ),
+      h('div', { class: 'card' }, h('h2', {}, 'Preview'), frame, error),
+    ),
+  );
+  markDirty();
+  refresh();
+  (isNew && !name.value ? name : code).focus();
+}
+
+/** `title`, `items[].name`, `customer.name`: one line per value. */
+function describeFields(fields, prefix = '') {
+  return fields.flatMap((f) => {
+    const path = `${prefix}${f.name}`;
+    if (f.type === 'list')
+      return f.fields?.length
+        ? describeFields(f.fields, `${path}[].`)
+        : [`${path}[]`];
+    if (f.type === 'object')
+      return f.fields?.length ? describeFields(f.fields, `${path}.`) : [path];
+    return [path];
+  });
+}
+
+async function startUpload(file) {
+  if (!isAdmin()) return;
+  if (file.size > 5 * 1048576) {
+    toast('That file is too large for a template.', true);
+    return;
+  }
+  pendingUpload = { name: nameFromFile(file.name), html: await file.text() };
+  if (location.hash === '#/new') {
+    lastHash = '';
+    await route();
+  } else {
+    location.hash = '#/new';
+  }
+}
+
+// ------------------------------------------------------------------ start
+
+$('sign-in-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const button = e.target.querySelector('button');
+  button.disabled = true;
+  try {
+    await signIn($('key').value.trim(), $('remember').checked);
+  } catch (error) {
+    $('sign-in-error').textContent =
+      error.status === 401 ? 'That key was not accepted.' : error.message;
+    $('sign-in-error').hidden = false;
+  } finally {
+    button.disabled = false;
+  }
+});
+$('sign-out').addEventListener('click', () => signOut());
+$('search').addEventListener('input', drawList);
+$('upload').addEventListener('change', (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) void startUpload(file);
+});
+window.addEventListener('hashchange', route);
+window.addEventListener('beforeunload', (e) => {
+  if (state.dirty) e.preventDefault();
+});
+document.addEventListener('dragover', (e) => {
+  if (!isAdmin()) return;
+  e.preventDefault();
+  document.body.classList.add('drop');
+});
+document.addEventListener('dragleave', (e) => {
+  if (e.relatedTarget === null) document.body.classList.remove('drop');
+});
+document.addEventListener('drop', (e) => {
+  document.body.classList.remove('drop');
+  if (!isAdmin()) return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) void startUpload(file);
+});
+
+if (state.key) {
+  api('me')
+    .then(async (me) => {
+      state.me = me;
+      await showApp();
+    })
+    .catch((error) =>
+      signOut(error.status === 401 ? undefined : error.message),
+    );
+} else {
+  signOut();
+}
