@@ -107,6 +107,9 @@ export const envSchema = z.object({
         .filter(Boolean),
     ),
 
+  /** Serve the web panel at /panel (it still needs an API key to do anything). */
+  PANEL_ENABLED: bool.default(true),
+
   /** Requests per minute per API key (per IP for unauthenticated routes). */
   RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
   /** Renders (sync or async, HTTP or MCP) per minute per API key. */

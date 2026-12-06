@@ -14,9 +14,11 @@ import { AdminOnlyGuard } from '../auth/admin-only.guard.js';
 import type { Template } from '../database/entities.js';
 import {
   createTemplateSchema,
+  previewSchema,
   templateIdSchema,
   updateTemplateSchema,
   type CreateTemplate,
+  type Preview,
   type UpdateTemplate,
 } from './templates.schemas.js';
 import { TemplatesService } from './templates.service.js';
@@ -48,6 +50,19 @@ export class TemplatesController {
   @Header('Content-Type', 'text/plain; charset=utf-8')
   async source(@Param('id', { schema: templateIdSchema }) id: string) {
     return this.templates.source(await this.templates.get(id));
+  }
+
+  /** The values the template reads, for building a form, plus sample data. */
+  @Get(':id/fields')
+  fields(@Param('id', { schema: templateIdSchema }) id: string) {
+    return this.templates.fields(id);
+  }
+
+  /** Fills HTML (saved or not) with data, without rendering it. */
+  @Post('preview')
+  @HttpCode(200)
+  preview(@Body({ schema: previewSchema }) body: Preview) {
+    return this.templates.preview(body);
   }
 
   @Post()

@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Templater</title>
+    <link rel="stylesheet" href="app.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <header class="topbar">
+      <a class="brand" href="#/">Templater</a>
+      <div id="who" class="who" hidden>
+        <span id="who-name"></span>
+        <span id="who-role" class="badge"></span>
+        <button id="sign-out" class="ghost" type="button">Sign out</button>
+      </div>
+    </header>
+
+    <main id="sign-in" class="sign-in" hidden>
+      <form id="sign-in-form" class="card narrow">
+        <h1>Sign in</h1>
+        <p class="muted">
+          Use an API key. The admin key can also create, edit and delete
+          templates.
+        </p>
+        <label>
+          API key
+          <input
+            id="key"
+            type="password"
+            autocomplete="current-password"
+            required
+          />
+        </label>
+        <label class="check">
+          <input id="remember" type="checkbox" />
+          Remember on this device
+        </label>
+        <p id="sign-in-error" class="error" hidden></p>
+        <button class="primary" type="submit">Sign in</button>
+      </form>
+    </main>
+
+    <div id="app" class="layout" hidden>
+      <aside class="sidebar">
+        <input id="search" type="search" placeholder="Search templates" />
+        <div class="admin-only actions">
+          <a class="button" href="#/new">New</a>
+          <label class="button">
+            Upload
+            <input
+              id="upload"
+              type="file"
+              accept=".html,.htm,.hbs,.handlebars,text/html"
+              hidden
+            />
+          </label>
+        </div>
+        <ul id="templates" class="list"></ul>
+        <p id="empty-list" class="muted" hidden>No templates yet.</p>
+      </aside>
+      <section id="content" class="content"></section>
+    </div>
+
+    <dialog id="dialog">
+      <form method="dialog">
+        <p id="dialog-text"></p>
+        <div class="row end">
+          <button value="cancel" class="ghost">Cancel</button>
+          <button value="ok" id="dialog-ok" class="danger">OK</button>
+        </div>
+      </form>
+    </dialog>
+    <div id="toasts" class="toasts" aria-live="polite"></div>
+  </body>
+</html>
