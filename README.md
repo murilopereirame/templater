@@ -9,12 +9,12 @@ Docker Swarm.
 
 ## How it fits together
 
-| Piece | Role |
-| --- | --- |
-| API (`src/`) | NestJS app, stateless, runs as several Swarm replicas |
-| Postgres | Template ids and their storage paths, API keys (hashed) |
-| S3 storage | Template files (`templates/`) and rendered results (`results/`) |
-| Redis | BullMQ job queue for async renders, and their events across replicas |
+| Piece        | Role                                                                 |
+| ------------ | -------------------------------------------------------------------- |
+| API (`src/`) | NestJS app, stateless, runs as several Swarm replicas                |
+| Postgres     | Template ids and their storage paths, API keys (hashed)              |
+| S3 storage   | Template files (`templates/`) and rendered results (`results/`)      |
+| Redis        | BullMQ job queue for async renders, and their events across replicas |
 
 In production, storage is your own S3-compatible provider (AWS S3, R2, Wasabi,
 ...): the Swarm stack doesn't run one. For local development, `compose.yaml`
@@ -90,7 +90,7 @@ sequenceDiagram
   W->>R: completed + cleanup job (delay 15 min)
   R-->>A: completed
   A-->>C: job { status: completed, downloadUrl }
-  C->>A: GET /jobs/:token/download
+  C->>A: GET /jobs/:token/download?token=… (no API key needed)
   A->>S: get file
   A-->>C: file
   Note over R,S: 15 minutes later the cleanup job deletes the file<br/>and the job, and both URLs then answer 404
@@ -117,7 +117,7 @@ need care:
   the value is in single quotes; elsewhere write `$$` for a `$`.
 - A `<NAME>_FILE` secret avoids both: the file is used as is, only a final
   line break is dropped. `printf %s 'p#ss w$rd' | docker secret create
-  templater_db_password -`
+templater_db_password -`
 
 If Postgres rejects the password, the app and `npm run migrate` stop at once with
 this hint instead of retrying.
@@ -223,17 +223,17 @@ curl -X POST localhost:3000/render -H "Authorization: Bearer $API_KEY" \
   -d '{"templateId":"<id>","data":{"customer":{"name":"Ana"}},"format":"png"}'
 ```
 
-| Field | Default | |
-| --- | --- | --- |
-| `templateId` | required | |
-| `data` | `{}` | values for the template |
-| `format` | `png` | `png`, `webp` or `pdf` |
-| `width`, `height` | content size | CSS pixels. Neither: cropped to the content. Width only: full content height. Both: exactly that size. |
-| `scale` | `1` | pixel ratio for PNG/WebP (`2` for retina) |
-| `quality` | `90` | WebP quality |
-| `transparent` | `false` | PNG/WebP without the white background |
-| `pageSize`, `landscape` | content size | PDF paper size: `A3`, `A4`, `A5`, `Letter`, `Legal` |
-| `filename` | template name | download name, without extension |
+| Field                   | Default       |                                                                                                        |
+| ----------------------- | ------------- | ------------------------------------------------------------------------------------------------------ |
+| `templateId`            | required      |                                                                                                        |
+| `data`                  | `{}`          | values for the template                                                                                |
+| `format`                | `png`         | `png`, `webp` or `pdf`                                                                                 |
+| `width`, `height`       | content size  | CSS pixels. Neither: cropped to the content. Width only: full content height. Both: exactly that size. |
+| `scale`                 | `1`           | pixel ratio for PNG/WebP (`2` for retina)                                                              |
+| `quality`               | `90`          | WebP quality                                                                                           |
+| `transparent`           | `false`       | PNG/WebP without the white background                                                                  |
+| `pageSize`, `landscape` | content size  | PDF paper size: `A3`, `A4`, `A5`, `Letter`, `Legal`                                                    |
+| `filename`              | template name | download name, without extension                                                                       |
 
 The response is the file, with `Content-Disposition: attachment`.
 
@@ -254,15 +254,23 @@ curl -X POST 'localhost:3000/render?async=true' -H "Authorization: Bearer $API_K
 
 `GET /jobs/:token` reports the job:
 
-| `status` | Also has |
-| --- | --- |
-| `queued` | `position` (jobs ahead), `etaSeconds` |
-| `processing` | `etaSeconds` |
-| `completed` | `result`: `downloadUrl`, `filename`, `contentType`, `size`, `expiresAt` |
-| `failed` | `error` |
+| `status`     | Also has                                                                |
+| ------------ | ----------------------------------------------------------------------- |
+| `queued`     | `position` (jobs ahead), `etaSeconds`                                   |
+| `processing` | `etaSeconds`                                                            |
+| `completed`  | `result`: `downloadUrl`, `filename`, `contentType`, `size`, `expiresAt` |
+| `failed`     | `error`                                                                 |
 
-`GET /jobs/:token/download` serves the file. Only the key that queued a job,
-and the admin, can see it (404 for anyone else).
+Only the key that queued a job, and the admin, can see its status (404 for
+anyone else).
+
+**Download link:** `downloadUrl` is `/jobs/:token/download?token=<secret>`. The
+secret is 43 random characters made for that job, so the link works without an
+`Authorization` header: open it in a browser, put it in an `<img>`, or hand it
+to someone else. Anyone holding the link can download the file until it
+expires, so share it like you would the file. A wrong secret answers 404.
+`GET /jobs/:token/download` without the secret still works with the owner's or
+the admin's API key.
 
 **Expiry:** `RESULT_TTL_SECONDS` (15 minutes by default) after a job finishes,
 its file is deleted and the job forgotten: both endpoints answer 404. The
@@ -314,13 +322,13 @@ uses the same API keys:
 }
 ```
 
-| Tool | |
-| --- | --- |
-| `list_templates` | ids and names |
-| `get_template` | a template's HTML, to see which data it expects |
-| `render_template` | render with the same options as `POST /render`; waits up to `waitSeconds` (30), returns PNG/WebP inline and a download link |
-| `get_render_job` | status of a render that wasn't done in time |
-| `create_template`, `update_template` | admin key, or a key with `templates:write` |
+| Tool                                 |                                                                                                                             |
+| ------------------------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `list_templates`                     | ids and names                                                                                                               |
+| `get_template`                       | a template's HTML, to see which data it expects                                                                             |
+| `render_template`                    | render with the same options as `POST /render`; waits up to `waitSeconds` (30), returns PNG/WebP inline and a download link |
+| `get_render_job`                     | status of a render that wasn't done in time                                                                                 |
+| `create_template`, `update_template` | admin key, or a key with `templates:write`                                                                                  |
 
 Renders from MCP go through the job queue, so they share the workers, ETA and
 15-minute expiry. Set `PUBLIC_URL` to get absolute download links. Browser-based
@@ -340,30 +348,31 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 
 ## Endpoints
 
-| Method | Path | Who | |
-| --- | --- | --- | --- |
-| GET | `/health` | anyone | liveness |
-| GET | `/ready` | anyone | Postgres, storage and Redis reachable, else 503 |
-| POST | `/api-keys` | admin | create a client key |
-| GET | `/api-keys` | admin | list keys |
-| PATCH | `/api-keys/:id` | admin | rename, change expiry |
-| DELETE | `/api-keys/:id` | admin | revoke a key |
-| GET | `/templates` | any key | list templates |
-| GET | `/templates/:id` | any key | one template |
-| GET | `/templates/:id/source` | any key | its HTML |
-| GET | `/templates/:id/fields` | any key | the values it reads, with example data |
-| POST | `/templates/preview` | any key | fill `{html, data}` without rendering |
-| POST | `/templates` | admin, `templates:write` | create `{name, html}` |
-| PATCH | `/templates/:id` | admin, `templates:write` | change name and/or html |
-| DELETE | `/templates/:id` | admin, `templates:write` | delete |
-| POST | `/render` | any key | render, answer with the file |
-| POST | `/render?async=true` | any key | queue a render, answer 202 with a token |
-| GET | `/jobs/:token` | owner, admin | job status, position, ETA |
-| GET | `/jobs/:token/download` | owner, admin | the finished file |
-| WS | `/jobs` (Socket.IO) | any key | `subscribe` to a token, receive `job` events |
-| POST | `/mcp` | any key | MCP server (Streamable HTTP) |
-| GET | `/me` | any key | who the key belongs to and its role |
-| GET | `/panel/` | anyone | the web panel (its calls need a key) |
+| Method | Path                            | Who                      |                                                 |
+| ------ | ------------------------------- | ------------------------ | ----------------------------------------------- |
+| GET    | `/health`                       | anyone                   | liveness                                        |
+| GET    | `/ready`                        | anyone                   | Postgres, storage and Redis reachable, else 503 |
+| POST   | `/api-keys`                     | admin                    | create a client key                             |
+| GET    | `/api-keys`                     | admin                    | list keys                                       |
+| PATCH  | `/api-keys/:id`                 | admin                    | rename, change expiry                           |
+| DELETE | `/api-keys/:id`                 | admin                    | revoke a key                                    |
+| GET    | `/templates`                    | any key                  | list templates                                  |
+| GET    | `/templates/:id`                | any key                  | one template                                    |
+| GET    | `/templates/:id/source`         | any key                  | its HTML                                        |
+| GET    | `/templates/:id/fields`         | any key                  | the values it reads, with example data          |
+| POST   | `/templates/preview`            | any key                  | fill `{html, data}` without rendering           |
+| POST   | `/templates`                    | admin, `templates:write` | create `{name, html}`                           |
+| PATCH  | `/templates/:id`                | admin, `templates:write` | change name and/or html                         |
+| DELETE | `/templates/:id`                | admin, `templates:write` | delete                                          |
+| POST   | `/render`                       | any key                  | render, answer with the file                    |
+| POST   | `/render?async=true`            | any key                  | queue a render, answer 202 with a token         |
+| GET    | `/jobs/:token`                  | owner, admin             | job status, position, ETA                       |
+| GET    | `/jobs/:token/download?token=…` | anyone with the link     | the finished file                               |
+| GET    | `/jobs/:token/download`         | owner, admin             | the finished file                               |
+| WS     | `/jobs` (Socket.IO)             | any key                  | `subscribe` to a token, receive `job` events    |
+| POST   | `/mcp`                          | any key                  | MCP server (Streamable HTTP)                    |
+| GET    | `/me`                           | any key                  | who the key belongs to and its role             |
+| GET    | `/panel/`                       | anyone                   | the web panel (its calls need a key)            |
 
 ## Local development
 
@@ -400,12 +409,12 @@ running, and `CHROMIUM_PATH`).
   - push to `main` → `latest`, `main`, `sha-<commit>`
   - tag `v1.2.3` → `1.2.3`, `1.2`, `1`
   - pull requests → built to check the Dockerfile, not published
-  - **on demand**: Actions → *Docker image* → *Run workflow*, on any branch,
+  - **on demand**: Actions → _Docker image_ → _Run workflow_, on any branch,
     with an optional extra tag, platforms (`linux/amd64`, `linux/arm64` or
     both), whether to publish, and whether to skip the tests.
 
 The first published image is a private package; make it public or grant your
-Swarm nodes access under the repository's *Packages*, and `docker login ghcr.io`
+Swarm nodes access under the repository's _Packages_, and `docker login ghcr.io`
 on the nodes if it stays private.
 
 ## Deploying on Docker Swarm

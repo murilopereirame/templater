@@ -160,7 +160,9 @@ describe('MCP (e2e)', () => {
       result: { downloadUrl: string };
     };
     expect(job.status).toBe('completed');
-    expect(job.result.downloadUrl).toBe(`/jobs/${job.token}/download`);
+    expect(job.result.downloadUrl).toMatch(
+      new RegExp(`^/jobs/${job.token}/download\\?token=`),
+    );
     const image = result.content?.find((c) => c.type === 'image');
     expect(image?.mimeType).toBe('image/png');
     expect(Buffer.from(image!.data!, 'base64').subarray(1, 4).toString()).toBe(

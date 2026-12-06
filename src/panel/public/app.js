@@ -106,6 +106,8 @@ const ICONS = {
   trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/>',
   logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  sidebar:
+    '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M15 10l-2 2 2 2"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
 };
 
@@ -665,7 +667,7 @@ async function showCode(content, meta) {
     ),
     block(
       'Render in the background',
-      `curl -X POST "${base}/render?async=true" \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}'\n\n# then follow the token until it's done, and download\ncurl ${base}/jobs/<token> -H "Authorization: Bearer $TEMPLATER_KEY"\ncurl ${base}/jobs/<token>/download -H "Authorization: Bearer $TEMPLATER_KEY" -o ${meta.name}.png`,
+      `curl -X POST "${base}/render?async=true" \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}'\n\n# then follow the token until it's done\ncurl ${base}/jobs/<token> -H "Authorization: Bearer $TEMPLATER_KEY"\n# result.downloadUrl needs no key: curl "${base}<downloadUrl>" -o ${meta.name}.png`,
       'Answers 202 with a token at once. Files are deleted after 15 minutes by default.',
     ),
     block(
@@ -1870,6 +1872,22 @@ $('sign-in-form').addEventListener('submit', async (e) => {
   }
 });
 hydrateIcons();
+
+// The side menu shrinks to icons; the choice is kept on this device.
+const RAIL_STORAGE = 'templater.railCollapsed';
+function setRailCollapsed(collapsed) {
+  $('app').classList.toggle('rail-collapsed', collapsed);
+  const toggle = $('collapse-rail');
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  const label = collapsed ? 'Expand menu' : 'Collapse menu';
+  toggle.title = label;
+  toggle.querySelector('.label').textContent = label;
+  localStorage.setItem(RAIL_STORAGE, collapsed ? '1' : '0');
+}
+setRailCollapsed(localStorage.getItem(RAIL_STORAGE) === '1');
+$('collapse-rail').addEventListener('click', () =>
+  setRailCollapsed(!$('app').classList.contains('rail-collapsed')),
+);
 $('account').addEventListener('click', () =>
   openMenu($('account'), [
     {

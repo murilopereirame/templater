@@ -101,7 +101,8 @@ export class TemplaterTools {
     name: 'render_template',
     description:
       'Fill a template with data and render it to PNG, WebP or PDF. Waits up to waitSeconds; ' +
-      'images come back inline, and every result has a download link valid for 15 minutes. ' +
+      'images come back inline, and every result has a download link valid for 15 minutes ' +
+      'that works without an API key (share it as is). ' +
       'If it is not done in time, the result has a token for get_render_job.',
     inputSchema: renderToolSchema,
   })

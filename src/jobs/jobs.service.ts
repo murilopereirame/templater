@@ -7,7 +7,7 @@ import {
 import { ConfigService } from '@nestjs/config';
 import { InjectDisk, StorageDisk } from '@nestjs/storage';
 import { Job, Queue } from 'bullmq';
-import { randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
 import type { RenderRequest } from '../render/render.schemas.js';
@@ -45,7 +45,11 @@ export class JobsService {
     const token = randomUUID();
     await this.queue.add(
       'render',
-      { request, ownerId: owner.id },
+      {
+        request,
+        ownerId: owner.id,
+        downloadToken: randomBytes(32).toString('base64url'),
+      },
       {
         jobId: token,
         attempts: 1,
@@ -62,9 +66,29 @@ export class JobsService {
     return this.view(await this.find(token, viewer));
   }
 
-  /** The finished file, streamed from storage. */
+  /** The finished file, streamed from storage, for its owner or the admin. */
   async download(token: string, viewer: Principal) {
-    const job = await this.find(token, viewer);
+    return this.file(await this.find(token, viewer));
+  }
+
+  /**
+   * The finished file for anyone holding the job's download link: no API key,
+   * the secret in the link is the credential. 404 on any mismatch, so the
+   * response doesn't tell a wrong secret from a missing job.
+   */
+  async downloadWithSecret(token: string, secret: string) {
+    const job = (await Job.fromId(this.queue, token)) as RenderJob | undefined;
+    if (
+      !job?.data.downloadToken ||
+      !sameSecret(job.data.downloadToken, secret)
+    ) {
+      throw new NotFoundException(`Job ${token} not found or expired`);
+    }
+    return this.file(job);
+  }
+
+  private async file(job: RenderJob) {
+    const token = job.id!;
     const state = await job.getState();
     if (state !== 'completed' || !job.returnvalue) {
       throw new NotFoundException(`Job ${token} has no file (it is ${state})`);
@@ -108,7 +132,9 @@ export class JobsService {
         ...base,
         status: 'completed',
         result: {
-          downloadUrl: `/jobs/${job.id}/download`,
+          downloadUrl: job.data.downloadToken
+            ? `/jobs/${job.id}/download?token=${job.data.downloadToken}`
+            : `/jobs/${job.id}/download`,
           filename: r.filename,
           contentType: r.contentType,
           size: r.size,
@@ -167,4 +193,10 @@ export class JobsService {
     const value = await this.redis.get(AVERAGE_DURATION_KEY);
     return value ? Number(value) : DEFAULT_DURATION_MS;
   }
+}
+
+function sameSecret(expected: string, given: string): boolean {
+  const a = Buffer.from(expected);
+  const b = Buffer.from(given);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
