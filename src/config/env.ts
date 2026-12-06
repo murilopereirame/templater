@@ -88,6 +88,30 @@ export const envSchema = z.object({
   /** Async jobs accepted while this many are waiting; 503 beyond it. */
   RENDER_QUEUE_LIMIT: z.coerce.number().int().positive().default(1000),
 
+  /**
+   * The address clients reach this service at, e.g. https://templater.example.com.
+   * Used for absolute download links in MCP results; without it they are paths.
+   */
+  PUBLIC_URL: z.preprocess(
+    (value) => (value === '' ? undefined : value),
+    z.url().optional(),
+  ),
+  /** Origins (hostnames) whose web pages may call /mcp from a browser. */
+  MCP_ALLOWED_ORIGINS: z
+    .string()
+    .default('')
+    .transform((value) =>
+      value
+        .split(',')
+        .map((v) => v.trim())
+        .filter(Boolean),
+    ),
+
+  /** Requests per minute per API key (per IP for unauthenticated routes). */
+  RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(300),
+  /** Renders (sync or async, HTTP or MCP) per minute per API key. */
+  RENDER_RATE_LIMIT_PER_MINUTE: z.coerce.number().int().positive().default(60),
+
   /** How long rendered files are kept before they are deleted. */
   RESULT_TTL_SECONDS: z.coerce.number().int().positive().default(900),
 });

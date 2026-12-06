@@ -9,8 +9,7 @@ import { CLEANUP_QUEUE, RENDER_QUEUE } from './jobs.constants.js';
 import { JobsController } from './jobs.controller.js';
 import { JobsGateway } from './jobs.gateway.js';
 import { JobsService } from './jobs.service.js';
-import { redisOptionsFromUrl } from './redis-options.js';
-import { RedisClient } from './redis.provider.js';
+import { redisOptionsFromUrl } from '../redis/redis-options.js';
 import { RenderController } from './render.controller.js';
 import { RenderProcessor } from './render.processor.js';
 
@@ -28,13 +27,12 @@ import { RenderProcessor } from './render.processor.js';
   ],
   controllers: [RenderController, JobsController],
   providers: [
-    RedisClient,
     JobsService,
     JobsGateway,
     JobEventsListener,
     RenderProcessor,
     CleanupProcessor,
   ],
-  exports: [RedisClient],
+  exports: [JobsService],
 })
 export class JobsModule {}

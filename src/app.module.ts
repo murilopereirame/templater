@@ -7,6 +7,9 @@ import { validateEnv } from './config/env.js';
 import { DatabaseModule } from './database/database.module.js';
 import { HealthModule } from './health/health.module.js';
 import { JobsModule } from './jobs/jobs.module.js';
+import { McpModule } from './mcp/mcp.module.js';
+import { RateLimitModule } from './rate-limit/rate-limit.module.js';
+import { RedisModule } from './redis/redis.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TemplatesModule } from './templates/templates.module.js';
 
@@ -33,11 +36,14 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     }),
     DatabaseModule,
     StorageModule,
+    RedisModule,
     AuthModule,
+    RateLimitModule,
     HealthModule,
     ApiKeysModule,
     TemplatesModule,
     JobsModule,
+    McpModule,
   ],
 })
 export class AppModule {}

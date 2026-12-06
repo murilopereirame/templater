@@ -4,7 +4,8 @@ Fill an HTML template with data and get it back as an image or PDF.
 NestJS + TypeScript, Postgres, Redis and S3-compatible storage, deployed on
 Docker Swarm.
 
-> Status: **step 3 of 4** (async jobs). The MCP server comes next.
+> Status: all four planned steps are in: auth, templates and rendering, async
+> jobs, and the MCP server with rate limits.
 
 ## How it fits together
 
@@ -142,7 +143,50 @@ Every replica hears every job event from Redis and tells its own sockets, so
 clients can connect to any replica. Set `RENDER_WORKER=false` on replicas that
 should only serve the API.
 
-## Endpoints so far
+## MCP server
+
+`/mcp` is a [Model Context Protocol](https://modelcontextprotocol.io) server
+over Streamable HTTP (it answers with JSON, or streams server-sent events when
+it reports progress). It's stateless, so any replica serves any request. It
+uses the same API keys:
+
+```json
+{
+  "mcpServers": {
+    "templater": {
+      "type": "http",
+      "url": "https://templater.example.com/mcp",
+      "headers": { "Authorization": "Bearer tpl_..." }
+    }
+  }
+}
+```
+
+| Tool | |
+| --- | --- |
+| `list_templates` | ids and names |
+| `get_template` | a template's HTML, to see which data it expects |
+| `render_template` | render with the same options as `POST /render`; waits up to `waitSeconds` (30), returns PNG/WebP inline and a download link |
+| `get_render_job` | status of a render that wasn't done in time |
+| `create_template`, `update_template` | admin key only |
+
+Renders from MCP go through the job queue, so they share the workers, ETA and
+15-minute expiry. Set `PUBLIC_URL` to get absolute download links. Browser-based
+MCP clients on other sites need their hostname in `MCP_ALLOWED_ORIGINS`.
+
+The older HTTP+SSE transport (protocol revision 2024-11-05, separate `/sse`
+endpoint) isn't served; current clients use Streamable HTTP.
+
+## Rate limits
+
+Per API key, shared by all replicas through Redis; `429` with `Retry-After`
+when exceeded. The admin key and `/health`, `/ready` are not limited.
+
+- `RATE_LIMIT_PER_MINUTE` (300): all HTTP requests, `/mcp` included.
+- `RENDER_RATE_LIMIT_PER_MINUTE` (60): renders, from `POST /render` (sync or
+  async) and the MCP `render_template` tool.
+
+## Endpoints
 
 | Method | Path | Who | |
 | --- | --- | --- | --- |
@@ -162,6 +206,7 @@ should only serve the API.
 | GET | `/jobs/:token` | owner, admin | job status, position, ETA |
 | GET | `/jobs/:token/download` | owner, admin | the finished file |
 | WS | `/jobs` (Socket.IO) | any key | `subscribe` to a token, receive `job` events |
+| POST | `/mcp` | any key | MCP server (Streamable HTTP) |
 
 ## Local development
 
