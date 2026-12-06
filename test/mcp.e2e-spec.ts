@@ -107,13 +107,30 @@ describe('MCP (e2e)', () => {
     ]);
   });
 
-  it('lets only the admin create templates', async () => {
+  it('lets the admin and keys allowed to manage templates create them', async () => {
     const refused = await call(key, 'create_template', {
       name: 'mcp-x',
       html: '<b>x</b>',
     });
     expect(refused.isError).toBe(true);
-    expect(refused.content?.[0].text).toMatch(/admin/);
+    expect(refused.content?.[0].text).toMatch(/templates:write/);
+
+    const writer = (
+      await request(app.getHttpServer())
+        .post('/api-keys')
+        .set('Authorization', `Bearer ${ADMIN}`)
+        .send({ name: 'mcp-writer', permissions: ['templates:write'] })
+        .expect(201)
+    ).body.key as string;
+    const byKey = await call(writer, 'create_template', {
+      name: `mcp-writer-${Date.now()}`,
+      html: '<b>{{x}}</b>',
+    });
+    expect(byKey.isError).toBeFalsy();
+    await request(app.getHttpServer())
+      .delete(`/templates/${JSON.parse(byKey.content![0].text!).id}`)
+      .set('Authorization', `Bearer ${writer}`)
+      .expect(204);
 
     const created = await call(ADMIN, 'create_template', {
       name: `mcp-${Date.now()}`,

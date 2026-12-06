@@ -16,9 +16,16 @@ import { IsNull, Repository } from 'typeorm';
 import { z } from 'zod';
 import { AdminOnlyGuard } from '../auth/admin-only.guard.js';
 import { ApiKeyAuth } from '../auth/api-key.auth.js';
+import { PERMISSIONS } from '../auth/permissions.js';
 import { ApiKey } from '../database/entities.js';
 
 const name = z.string().trim().min(1).max(100);
+
+/** Extra rights for the key (`templates:write`); none by default. */
+const permissions = z
+  .array(z.enum(PERMISSIONS))
+  .transform((list) => [...new Set(list)])
+  .default([]);
 
 /** A time in the future, as ISO 8601 (`2027-01-31T23:59:59Z`) or a date. */
 const futureDate = z
@@ -33,6 +40,7 @@ const createApiKeySchema = z
     expiresInDays: z.number().int().positive().max(3650).optional(),
     /** When the key stops working. Omit both for a key that never expires. */
     expiresAt: futureDate.optional(),
+    permissions,
   })
   .refine((body) => !(body.expiresInDays && body.expiresAt), {
     message: 'give expiresInDays or expiresAt, not both',
@@ -43,11 +51,17 @@ const updateApiKeySchema = z
     name,
     /** A new expiry, or null for a key that never expires. */
     expiresAt: futureDate.nullable(),
+    /** Replaces the key's permissions. */
+    permissions: permissions.unwrap(),
   })
   .partial()
-  .refine((body) => body.name !== undefined || body.expiresAt !== undefined, {
-    message: 'give name, expiresAt or both',
-  });
+  .refine(
+    (body) =>
+      body.name !== undefined ||
+      body.expiresAt !== undefined ||
+      body.permissions !== undefined,
+    { message: 'give name, expiresAt or permissions' },
+  );
 
 const toView = (key: ApiKey) => ({
   id: key.id,
@@ -55,6 +69,7 @@ const toView = (key: ApiKey) => ({
   createdAt: key.createdAt,
   expiresAt: key.expiresAt,
   revokedAt: key.revokedAt,
+  permissions: key.permissions,
 });
 
 /** Managing client keys takes the admin key. */
@@ -76,7 +91,13 @@ export class ApiKeysController {
       ? new Date(Date.now() + body.expiresInDays * 86_400_000)
       : (body.expiresAt ?? null);
     const saved = await this.keys.save(
-      this.keys.create({ id, hash, name: body.name, expiresAt }),
+      this.keys.create({
+        id,
+        hash,
+        name: body.name,
+        expiresAt,
+        permissions: body.permissions,
+      }),
     );
     // The only response that ever contains the whole key.
     return { ...toView(saved), key };
@@ -102,6 +123,7 @@ export class ApiKeysController {
     }
     if (body.name !== undefined) key.name = body.name;
     if (body.expiresAt !== undefined) key.expiresAt = body.expiresAt;
+    if (body.permissions !== undefined) key.permissions = body.permissions;
     return toView(await this.keys.save(key));
   }
 

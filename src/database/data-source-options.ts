@@ -2,9 +2,10 @@ import type { DataSourceOptions } from 'typeorm';
 import type { Env } from '../config/env.js';
 import { ApiKey, Template } from './entities.js';
 import { Initial1765040000000 } from './migrations/1765040000000-initial.js';
+import { KeyPermissions1765100000000 } from './migrations/1765100000000-key-permissions.js';
 
 export const entities = [Template, ApiKey];
-export const migrations = [Initial1765040000000];
+export const migrations = [Initial1765040000000, KeyPermissions1765100000000];
 
 export function dataSourceOptions(env: Env): DataSourceOptions {
   return {

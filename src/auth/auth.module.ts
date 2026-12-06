@@ -6,6 +6,7 @@ import { AdminKeyAuth } from './admin-key.auth.js';
 import { AdminOnlyGuard } from './admin-only.guard.js';
 import { ApiKeyAuth } from './api-key.auth.js';
 import { MeController } from './me.controller.js';
+import { PermissionGuard } from './permission.guard.js';
 import './principal.js';
 
 /**
@@ -19,7 +20,7 @@ import './principal.js';
     TypeOrmModule.forFeature([ApiKey]),
   ],
   controllers: [MeController],
-  providers: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
-  exports: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard],
+  providers: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard, PermissionGuard],
+  exports: [AdminKeyAuth, ApiKeyAuth, AdminOnlyGuard, PermissionGuard],
 })
 export class AuthModule {}

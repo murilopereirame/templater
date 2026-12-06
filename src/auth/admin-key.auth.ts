@@ -6,6 +6,7 @@ import {
   AuthenticationRegistry,
 } from '@nestjs/authentication';
 import type { Env } from '../config/env.js';
+import { PERMISSIONS } from './permissions.js';
 import type { Principal } from './principal.js';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest();
@@ -32,7 +33,12 @@ export class AdminKeyAuth extends AuthenticationProvider<Principal> {
     if (!token) return null;
     if (!timingSafeEqual(sha256(token), this.adminHash)) return null;
     return {
-      user: { id: 'admin', role: 'admin', name: 'admin' } satisfies Principal,
+      user: {
+        id: 'admin',
+        role: 'admin',
+        name: 'admin',
+        permissions: [...PERMISSIONS],
+      } satisfies Principal,
     };
   }
 

@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { AuthenticationContext } from '@nestjs/authentication';
 import { Tool, type McpContext } from '@nestjs/mcp';
 import { z } from 'zod';
+import { can } from '../auth/permissions.js';
 import type { Principal } from '../auth/principal.js';
 import type { Env } from '../config/env.js';
 import { JobsService } from '../jobs/jobs.service.js';
@@ -156,18 +157,19 @@ export class TemplaterTools {
   @Tool({
     name: 'create_template',
     description:
-      'Admin key only. Store a new template: HTML with Handlebars {{expressions}}. Returns its id.',
+      'Store a new template: HTML with Handlebars {{expressions}}. Returns its id. Needs the admin key or a key allowed to manage templates.',
     inputSchema: createTemplateSchema,
   })
   async createTemplate(input: z.infer<typeof createTemplateSchema>) {
-    this.requireAdmin();
+    this.requireTemplatesWrite();
     const template = await this.templates.create(input);
     return { id: template.id, name: template.name };
   }
 
   @Tool({
     name: 'update_template',
-    description: "Admin key only. Change a template's name and/or HTML.",
+    description:
+      "Change a template's name and/or HTML. Needs the admin key or a key allowed to manage templates.",
     inputSchema: z.object({ templateId: z.uuid() }).and(updateTemplateSchema),
   })
   async updateTemplate(input: {
@@ -175,7 +177,7 @@ export class TemplaterTools {
     name?: string;
     html?: string;
   }) {
-    this.requireAdmin();
+    this.requireTemplatesWrite();
     const { templateId, ...changes } = input;
     const template = await this.templates.update(templateId, changes);
     return {
@@ -189,9 +191,11 @@ export class TemplaterTools {
     return this.auth.requireUser();
   }
 
-  private requireAdmin() {
-    if (this.user().role !== 'admin') {
-      throw new ForbiddenException('This tool needs the admin key');
+  private requireTemplatesWrite() {
+    if (!can(this.user(), 'templates:write')) {
+      throw new ForbiddenException(
+        'This tool needs the admin key or a key with the templates:write permission (set it on the key in the panel)',
+      );
     }
   }
 

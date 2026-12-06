@@ -48,4 +48,8 @@ export class ApiKey {
 
   @Column({ name: 'revoked_at', type: 'timestamptz', nullable: true })
   revokedAt: Date | null;
+
+  /** See `PERMISSIONS`: what the key may do beyond reading and rendering. */
+  @Column({ type: 'text', array: true, default: () => "'{}'" })
+  permissions: string[];
 }

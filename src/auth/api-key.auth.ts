@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { ApiKeyProvider, AuthenticationRegistry } from '@nestjs/authentication';
 import { IsNull, Repository } from 'typeorm';
 import { ApiKey } from '../database/entities.js';
+import { PERMISSIONS, type Permission } from './permissions.js';
 import type { Principal } from './principal.js';
 
 /** Client keys: `Authorization: Bearer tpl_<id>_<secret>`. */
@@ -22,7 +23,14 @@ export class ApiKeyAuth extends ApiKeyProvider<Principal> {
     return {
       hash: key.hash,
       expiresAt: key.expiresAt,
-      user: { id: key.id, role: 'client', name: key.name } satisfies Principal,
+      user: {
+        id: key.id,
+        role: 'client',
+        name: key.name,
+        permissions: key.permissions.filter((p): p is Permission =>
+          (PERMISSIONS as readonly string[]).includes(p),
+        ),
+      } satisfies Principal,
     };
   }
 }
