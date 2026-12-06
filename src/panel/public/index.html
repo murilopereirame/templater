@@ -9,25 +9,15 @@
     <script type="module" src="app.js"></script>
   </head>
   <body>
-    <header class="topbar">
-      <nav class="topnav">
-        <a class="brand" href="#/">Templater</a>
-        <a id="nav-templates" href="#/" hidden>Templates</a>
-        <a id="nav-keys" class="admin-only" href="#/keys" hidden>API keys</a>
-      </nav>
-      <div id="who" class="who" hidden>
-        <span id="who-name"></span>
-        <span id="who-role" class="badge"></span>
-        <button id="sign-out" class="ghost" type="button">Sign out</button>
-      </div>
-    </header>
-
     <main id="sign-in" class="sign-in" hidden>
       <form id="sign-in-form" class="card narrow">
+        <div class="brand big">
+          <span class="logo" data-icon="logo"></span>Templater
+        </div>
         <h1>Sign in</h1>
         <p class="muted">
-          Use an API key. The admin key can also create, edit and delete
-          templates.
+          Paste an API key. Any key can preview and render templates; keys
+          allowed to manage templates can also create and edit them.
         </p>
         <label>
           API key
@@ -35,6 +25,7 @@
             id="key"
             type="password"
             autocomplete="current-password"
+            placeholder="tpl_…"
             required
           />
         </label>
@@ -47,27 +38,63 @@
       </form>
     </main>
 
-    <div id="app" class="layout" hidden>
-      <aside class="sidebar">
-        <input id="search" type="search" placeholder="Search templates" />
-        <div class="admin-only actions">
-          <a class="button" href="#/new">New</a>
-          <label class="button">
-            Upload
-            <input
-              id="upload"
-              type="file"
-              accept=".html,.htm,.hbs,.handlebars,text/html"
-              hidden
-            />
-          </label>
+    <div id="app" class="shell" hidden>
+      <nav class="rail" aria-label="Main">
+        <a class="brand" href="#/"
+          ><span class="logo" data-icon="logo"></span>Templater</a
+        >
+        <div class="nav">
+          <a data-nav="templates" href="#/"
+            ><span data-icon="layers"></span>Templates</a
+          >
+          <a data-nav="keys" class="admin-only" href="#/keys"
+            ><span data-icon="key"></span>API keys</a
+          >
+          <a data-nav="help" href="#/help"
+            ><span data-icon="help"></span>Help</a
+          >
+        </div>
+        <span class="spacer"></span>
+        <button id="account" class="account" type="button" aria-haspopup="menu">
+          <span id="avatar" class="avatar"></span>
+          <span class="account-text">
+            <span id="who-name" class="who-name"></span>
+            <span id="who-role" class="muted small-text"></span>
+          </span>
+          <span data-icon="more"></span>
+        </button>
+      </nav>
+
+      <aside id="list-pane" class="pane">
+        <div class="pane-head">
+          <h2>Templates <span id="count" class="muted"></span></h2>
+          <button
+            id="new"
+            class="small primary can-write"
+            type="button"
+            aria-haspopup="menu"
+          >
+            <span data-icon="plus"></span>New
+          </button>
+          <input
+            id="upload"
+            type="file"
+            accept=".html,.htm,.hbs,.handlebars,text/html"
+            hidden
+          />
+        </div>
+        <div class="search">
+          <span data-icon="search"></span>
+          <input id="search" type="search" placeholder="Search  ( / )" />
         </div>
         <ul id="templates" class="list"></ul>
-        <p id="empty-list" class="muted" hidden>No templates yet.</p>
+        <p id="empty-list" class="muted empty" hidden>No templates yet.</p>
       </aside>
+
       <section id="content" class="content"></section>
     </div>
 
+    <div id="menu" class="menu" role="menu" hidden></div>
     <dialog id="dialog">
       <form method="dialog">
         <p id="dialog-text"></p>

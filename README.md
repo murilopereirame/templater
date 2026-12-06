@@ -130,7 +130,11 @@ and the panel's own files.
 - **Admin account**: the key is `ADMIN_API_KEY` (at least 32 characters).
   It manages client keys.
 - **Client keys**: `tpl_<id>_<secret>`, created by the admin. Only a SHA-256 of
-  the key is stored; the whole key is shown once, when it's created.
+  the key is stored; the whole key is shown once, when it's created. Every key
+  can list, read, preview and render templates.
+- **Permissions**: a client key with `templates:write` can also create, edit
+  and delete templates (over HTTP and MCP), for example an AI agent's key.
+  Only the admin key manages keys.
 
 ```bash
 # create a client key (optionally expiring)
@@ -143,6 +147,10 @@ curl -X DELETE localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API
 # rename, or change the expiry (null: never expires)
 curl -X PATCH localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY" \
   -H 'content-type: application/json' -d '{"name":"billing","expiresAt":"2027-12-31"}'
+
+# let a key manage templates (or [] to take it away)
+curl -X PATCH localhost:3000/api-keys/<id> -H "Authorization: Bearer $ADMIN_API_KEY" \
+  -H 'content-type: application/json' -d '{"permissions":["templates:write"]}'
 ```
 
 At creation, give `expiresInDays` or `expiresAt` (an ISO date or time in the
@@ -153,8 +161,8 @@ changed. The panel's **API keys** page (admin only) does all of this.
 
 A template is HTML with [Handlebars](https://handlebarsjs.com/guide/)
 expressions. Values are HTML-escaped (`{{name}}`); use `{{{html}}}` only for
-trusted markup. The admin manages templates; any key can list, read and render
-them. Postgres keeps each template's id, name and storage path; the HTML is
+trusted markup. The admin and keys with `templates:write` manage templates; any
+key can list, read and render them. Postgres keeps each template's id, name and storage path; the HTML is
 stored in the bucket under `templates/<id>.hbs`.
 
 ```bash
@@ -178,8 +186,9 @@ live preview.
 ## Panel
 
 A web panel at **`/panel`** browses, previews and renders templates, and lets
-the admin create, upload, edit and delete them. Sign in with an API key:
-client keys can preview and render, the admin key can also change templates.
+keys allowed to manage templates create, upload, edit, duplicate and delete
+them. Sign in with an API key. A side menu leads to Templates, API keys (admin)
+and Help; the account menu copies the API and MCP addresses and signs out.
 
 ![The panel rendering an invoice template](docs/panel.png)
 
@@ -188,12 +197,16 @@ client keys can preview and render, the admin key can also change templates.
   A live preview updates as you type; **Render** calls `POST /render` with the
   chosen format, size and options and shows the file with a download link.
   Values are remembered per template in the browser.
-- **Edit** (admin): the HTML with a live preview, the fields it reads, and
+- **Use from code**: ready-to-copy `curl` and MCP calls for the template, with
+  example data.
+- **⋯ menu** on a template: copy its id or link, download its HTML, duplicate,
+  delete.
+- **Edit** (can manage templates): the HTML with a live preview, the fields it reads, and
   **Replace from file**. Leaving with unsaved changes asks first.
-- **API keys** (admin): create keys with a name and an optional expiry date
-  (the key is shown once, with a copy button), rename them, change or clear
-  their expiry, and revoke them.
-- **New** and **Upload** (admin): start from a starter template or an HTML
+- **API keys** (admin): create keys with a name, an optional expiry date and
+  **Can manage templates** (the key is shown once, with a copy button); rename
+  them, change their expiry or permission, and revoke them.
+- **New** (can manage templates), blank or from an uploaded file: start from a starter template or an HTML
   file; dropping a file on the page does the same.
 
 The page is static, served by the app with a strict Content-Security-Policy.
@@ -307,7 +320,7 @@ uses the same API keys:
 | `get_template` | a template's HTML, to see which data it expects |
 | `render_template` | render with the same options as `POST /render`; waits up to `waitSeconds` (30), returns PNG/WebP inline and a download link |
 | `get_render_job` | status of a render that wasn't done in time |
-| `create_template`, `update_template` | admin key only |
+| `create_template`, `update_template` | admin key, or a key with `templates:write` |
 
 Renders from MCP go through the job queue, so they share the workers, ETA and
 15-minute expiry. Set `PUBLIC_URL` to get absolute download links. Browser-based
@@ -340,9 +353,9 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | GET | `/templates/:id/source` | any key | its HTML |
 | GET | `/templates/:id/fields` | any key | the values it reads, with example data |
 | POST | `/templates/preview` | any key | fill `{html, data}` without rendering |
-| POST | `/templates` | admin | create `{name, html}` |
-| PATCH | `/templates/:id` | admin | change name and/or html |
-| DELETE | `/templates/:id` | admin | delete |
+| POST | `/templates` | admin, `templates:write` | create `{name, html}` |
+| PATCH | `/templates/:id` | admin, `templates:write` | change name and/or html |
+| DELETE | `/templates/:id` | admin, `templates:write` | delete |
 | POST | `/render` | any key | render, answer with the file |
 | POST | `/render?async=true` | any key | queue a render, answer 202 with a token |
 | GET | `/jobs/:token` | owner, admin | job status, position, ETA |

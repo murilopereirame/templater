@@ -88,6 +88,119 @@ function debounce(fn, ms) {
   };
 }
 
+/** Small line icons (trusted constants, never data). */
+const ICONS = {
+  logo: '<path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z"/><path d="M8 8h8M8 12h5"/><circle cx="15.5" cy="16" r="1.5"/>',
+  layers: '<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/>',
+  key: '<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8M16 7l3 3M14 9l2 2"/>',
+  help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6V14M12 17h.01"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/>',
+  more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
+  copy: '<rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/>',
+  download: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>',
+  upload: '<path d="M12 21V9M7 14l5-5 5 5M5 3h14"/>',
+  file: '<path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/>',
+  duplicate:
+    '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+  trash: '<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  code: '<path d="m8 8-4 4 4 4M16 8l4 4-4 4M14 4l-4 16"/>',
+  logout: '<path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+};
+
+function icon(name) {
+  const span = document.createElement('span');
+  span.className = 'icon';
+  span.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+  return span;
+}
+
+/** Fills the static page's `data-icon` placeholders. */
+function hydrateIcons(root = document) {
+  for (const el of root.querySelectorAll('[data-icon]')) {
+    if (!el.firstChild)
+      el.replaceWith(
+        Object.assign(icon(el.dataset.icon), {
+          className: `icon ${el.className}`.trim(),
+        }),
+      );
+  }
+}
+
+/**
+ * A dropdown under `anchor`. Items: `{ label, icon, onSelect, danger }`, or
+ * '-' for a divider. Closes on a choice, Escape or a click elsewhere.
+ */
+function openMenu(anchor, items) {
+  const menu = $('menu');
+  if (!menu.hidden && menu.anchor === anchor) return closeMenu();
+  menu.anchor = anchor;
+  menu.replaceChildren(
+    ...items.filter(Boolean).map((item) =>
+      item === '-'
+        ? h('hr', {})
+        : h(
+            'button',
+            {
+              type: 'button',
+              role: 'menuitem',
+              class: item.danger ? 'danger' : '',
+              onclick: () => {
+                closeMenu();
+                item.onSelect();
+              },
+            },
+            item.icon ? icon(item.icon) : null,
+            item.label,
+          ),
+    ),
+  );
+  menu.hidden = false;
+  const box = anchor.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
+  const left = Math.min(box.left, innerWidth - width - 8);
+  const below = box.bottom + 4 + height < innerHeight;
+  menu.style.left = `${Math.max(8, left)}px`;
+  menu.style.top = `${below ? box.bottom + 4 : box.top - height - 4}px`;
+  anchor.setAttribute('aria-expanded', 'true');
+  menu.querySelector('button')?.focus();
+}
+
+function closeMenu() {
+  const menu = $('menu');
+  if (menu.hidden) return;
+  menu.hidden = true;
+  menu.anchor?.setAttribute('aria-expanded', 'false');
+  menu.anchor = null;
+}
+
+function copy(text, what) {
+  return navigator.clipboard
+    .writeText(text)
+    .then(() => toast(`${what} copied`))
+    .catch(() => toast('Copying failed: your browser blocked it', true));
+}
+
+function download(text, filename, type = 'text/plain') {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  h('a', { href: url, download: filename }).click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+/** "3 min ago", "yesterday", or a date. */
+function timeAgo(value) {
+  const seconds = (Date.now() - new Date(value).getTime()) / 1000;
+  const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+  if (seconds < 60) return rtf.format(-Math.round(seconds), 'second');
+  if (seconds < 3600) return rtf.format(-Math.round(seconds / 60), 'minute');
+  if (seconds < 86_400) return rtf.format(-Math.round(seconds / 3600), 'hour');
+  if (seconds < 7 * 86_400)
+    return rtf.format(-Math.round(seconds / 86_400), 'day');
+  return new Date(value).toLocaleDateString();
+}
+
 class ApiError extends Error {
   constructor(status, message, retryAfter) {
     super(message);
@@ -131,6 +244,9 @@ async function api(
 }
 
 const isAdmin = () => state.me?.role === 'admin';
+/** The admin, or a key allowed to create, edit and delete templates. */
+const canWrite = () =>
+  isAdmin() || (state.me?.permissions ?? []).includes('templates:write');
 
 function formatDate(value) {
   return new Date(value).toLocaleString();
@@ -174,10 +290,11 @@ function signOut(message) {
   state.dirty = false;
   sessionStorage.removeItem(KEY_STORAGE);
   localStorage.removeItem(KEY_STORAGE);
+  closeMenu();
   $('app').hidden = true;
-  $('who').hidden = true;
-  $('nav-templates').hidden = true;
-  $('nav-keys').hidden = true;
+  // The next key may not reach the page this one was on.
+  history.replaceState(null, '', location.pathname);
+  lastHash = '';
   $('sign-in').hidden = false;
   $('sign-in-error').hidden = !message;
   $('sign-in-error').textContent = message ?? '';
@@ -188,12 +305,21 @@ function signOut(message) {
 async function showApp() {
   $('sign-in').hidden = true;
   $('app').hidden = false;
-  $('who').hidden = false;
-  $('who-name').textContent = state.me.name;
-  $('who-role').textContent = state.me.role;
-  $('nav-templates').hidden = false;
-  for (const el of document.querySelectorAll('.admin-only'))
+  const { name, role } = state.me;
+  $('who-name').textContent = name;
+  $('who-role').textContent =
+    role === 'admin'
+      ? 'Admin'
+      : canWrite()
+        ? 'Can manage templates'
+        : 'Render only';
+  $('avatar').textContent = name.slice(0, 1).toUpperCase();
+  for (const el of document.querySelectorAll('.admin-only')) {
     el.hidden = !isAdmin();
+  }
+  for (const el of document.querySelectorAll('.can-write')) {
+    el.hidden = !canWrite();
+  }
   await loadTemplates();
   await route();
 }
@@ -211,6 +337,9 @@ function drawList() {
   const items = state.templates.filter(
     (t) => t.name.includes(query) || t.id.startsWith(query),
   );
+  $('count').textContent = state.templates.length
+    ? String(state.templates.length)
+    : '';
   $('templates').replaceChildren(
     ...items.map((t) =>
       h(
@@ -223,12 +352,16 @@ function drawList() {
             class: t.id === current ? 'active' : '',
             title: t.name,
           },
-          t.name,
+          h('span', { class: 'item-name' }, t.name),
+          h('span', { class: 'item-meta' }, timeAgo(t.updatedAt)),
         ),
       ),
     ),
   );
-  $('empty-list').hidden = state.templates.length > 0;
+  $('empty-list').hidden = items.length > 0;
+  $('empty-list').textContent = state.templates.length
+    ? 'No template matches.'
+    : 'No templates yet.';
 }
 
 // ---------------------------------------------------------------- routing
@@ -253,14 +386,23 @@ async function route() {
   state.dirty = false;
   lastHash = hash;
   drawList();
+  closeMenu();
   const content = $('content');
+  const section =
+    hash === '#/keys' ? 'keys' : hash === '#/help' ? 'help' : 'templates';
+  for (const link of document.querySelectorAll('[data-nav]')) {
+    link.classList.toggle('active', link.dataset.nav === section);
+  }
+  $('list-pane').hidden = section !== 'templates';
+  $('app').classList.toggle('wide', section !== 'templates');
+  content.scrollTop = 0;
   try {
-    const match = hash.match(/^#\/t\/([0-9a-f-]{36})(\/edit)?$/);
-    $('nav-keys').classList.toggle('active', hash === '#/keys');
-    $('nav-templates').classList.toggle('active', hash !== '#/keys');
-    if (hash === '#/keys' && isAdmin()) {
+    const match = hash.match(/^#\/t\/([0-9a-f-]{36})(\/edit|\/code)?$/);
+    if (section === 'keys' && isAdmin()) {
       await showKeys(content);
-    } else if (hash === '#/new' && isAdmin()) {
+    } else if (section === 'help') {
+      showHelp(content);
+    } else if (hash === '#/new' && canWrite()) {
       showEditor(content, {
         name: pendingUpload?.name ?? '',
         html: pendingUpload?.html ?? STARTER,
@@ -272,8 +414,13 @@ async function route() {
         api(`templates/${id}`),
         api(`templates/${id}/source`),
       ]);
-      if (match[2] && isAdmin()) showEditor(content, { ...meta, html: source });
-      else showUse(content, meta, source);
+      if (match[2] === '/edit' && canWrite()) {
+        showEditor(content, { ...meta, html: source });
+      } else if (match[2] === '/code') {
+        await showCode(content, meta);
+      } else {
+        showUse(content, meta, source);
+      }
     } else {
       showHome(content);
     }
@@ -285,83 +432,181 @@ async function route() {
 }
 
 function showHome(content) {
+  const recent = [...state.templates]
+    .sort((a, b) => new Date(b.updatedAt) - new Date(a.updatedAt))
+    .slice(0, 6);
   content.replaceChildren(
     h(
       'div',
-      { class: 'card' },
-      h('h1', {}, 'Templates'),
+      { class: 'page-head' },
+      h('h1', {}, `Welcome, ${state.me.name}`),
       h(
         'p',
         { class: 'muted' },
-        state.templates.length
-          ? 'Pick a template on the left to fill it in and render it.'
-          : isAdmin()
-            ? 'Create a template or upload an HTML file to get started.'
-            : 'There are no templates yet. The admin can add them.',
+        canWrite()
+          ? 'Pick a template to fill in and render, or create a new one.'
+          : 'Pick a template to fill in and render.',
       ),
-      isAdmin()
-        ? h(
+    ),
+    canWrite()
+      ? h(
+          'div',
+          { class: 'tiles' },
+          tile('plus', 'New template', 'Start from a small example', () => {
+            location.hash = '#/new';
+          }),
+          tile(
+            'upload',
+            'Upload HTML',
+            'Or drop a file anywhere on the page',
+            () => $('upload').click(),
+          ),
+          tile('help', 'Template syntax', 'Handlebars in two minutes', () => {
+            location.hash = '#/help';
+          }),
+        )
+      : null,
+    recent.length
+      ? h(
+          'div',
+          { class: 'card' },
+          h('h2', {}, 'Recently changed'),
+          h(
+            'ul',
+            { class: 'recent' },
+            recent.map((t) =>
+              h(
+                'li',
+                {},
+                h('a', { href: `#/t/${t.id}` }, icon('file'), t.name),
+                h('span', { class: 'muted' }, timeAgo(t.updatedAt)),
+              ),
+            ),
+          ),
+        )
+      : h(
+          'div',
+          { class: 'card empty-state' },
+          icon('layers'),
+          h('h2', {}, 'No templates yet'),
+          h(
             'p',
             { class: 'muted' },
-            'Templates are HTML with Handlebars: {{name}} for text, {{{name}}} for raw HTML, {{#each items}}…{{/each}} for lists and {{#if flag}}…{{/if}} for conditions. You can also drop an HTML file anywhere on this page.',
-          )
-        : null,
-    ),
+            canWrite()
+              ? 'Create one or upload an HTML file to get started.'
+              : 'Ask the admin to add one, or for a key that can manage templates.',
+          ),
+        ),
+  );
+}
+
+function tile(iconName, title, text, onclick) {
+  return h(
+    'button',
+    { type: 'button', class: 'tile', onclick },
+    icon(iconName),
+    h('strong', {}, title),
+    h('span', { class: 'muted' }, text),
   );
 }
 
 function header(meta, active) {
-  const tabs = [
-    h(
-      'a',
-      { href: `#/t/${meta.id}`, class: active === 'use' ? 'active' : '' },
-      'Fill & render',
-    ),
-  ];
-  if (isAdmin()) {
-    tabs.push(
-      h(
-        'a',
-        {
-          href: `#/t/${meta.id}/edit`,
-          class: active === 'edit' ? 'active' : '',
-        },
-        'Edit',
-      ),
-    );
-  }
+  const tab = (key, href, label) =>
+    h('a', { href, class: active === key ? 'active' : '' }, label);
+  const more = h(
+    'button',
+    {
+      type: 'button',
+      class: 'icon-button',
+      title: 'More actions',
+      'aria-haspopup': 'menu',
+    },
+    icon('more'),
+  );
+  more.addEventListener('click', () =>
+    openMenu(more, [
+      { label: 'Copy id', icon: 'copy', onSelect: () => copy(meta.id, 'Id') },
+      {
+        label: 'Copy link to this page',
+        icon: 'link',
+        onSelect: () => copy(location.href, 'Link'),
+      },
+      {
+        label: 'Download HTML',
+        icon: 'download',
+        onSelect: async () =>
+          download(
+            await api(`templates/${meta.id}/source`),
+            `${meta.name}.hbs`,
+            'text/html',
+          ),
+      },
+      canWrite()
+        ? {
+            label: 'Duplicate',
+            icon: 'duplicate',
+            onSelect: () => duplicate(meta),
+          }
+        : null,
+      canWrite() ? '-' : null,
+      canWrite()
+        ? {
+            label: 'Delete…',
+            icon: 'trash',
+            danger: true,
+            onSelect: () => remove(meta),
+          }
+        : null,
+    ]),
+  );
   return h(
     'div',
-    {},
+    { class: 'page-head' },
+    h(
+      'div',
+      { class: 'crumbs' },
+      h('a', { href: '#/' }, 'Templates'),
+      h('span', {}, '/'),
+      h('span', {}, meta.name),
+    ),
     h(
       'div',
       { class: 'row' },
       h('h1', {}, meta.name),
       h('span', { class: 'spacer' }),
       h(
-        'button',
-        {
-          class: 'small',
-          type: 'button',
-          title: 'Copy the template id',
-          onclick: () =>
-            navigator.clipboard
-              .writeText(meta.id)
-              .then(() => toast('Id copied')),
-        },
-        h('code', {}, meta.id),
+        'span',
+        { class: 'muted small-text', title: formatDate(meta.updatedAt) },
+        `Updated ${timeAgo(meta.updatedAt)}`,
       ),
-      isAdmin()
-        ? h(
-            'button',
-            { class: 'danger', type: 'button', onclick: () => remove(meta) },
-            'Delete',
-          )
-        : null,
+      more,
     ),
-    h('p', { class: 'muted' }, `Updated ${formatDate(meta.updatedAt)}`),
-    h('nav', { class: 'tabs' }, tabs),
+    h(
+      'nav',
+      { class: 'tabs' },
+      tab('use', `#/t/${meta.id}`, 'Fill & render'),
+      canWrite() ? tab('edit', `#/t/${meta.id}/edit`, 'Edit') : null,
+      tab('code', `#/t/${meta.id}/code`, 'Use from code'),
+    ),
   );
+}
+
+async function duplicate(meta) {
+  try {
+    const html = await api(`templates/${meta.id}/source`);
+    const names = new Set(state.templates.map((t) => t.name));
+    let name = `${meta.name}-copy`.slice(0, 100);
+    for (let n = 2; names.has(name); n++) name = `${meta.name}-copy-${n}`;
+    const created = await api('templates', {
+      method: 'POST',
+      body: { name, html },
+    });
+    toast(`Created ${created.name}`);
+    await loadTemplates();
+    location.hash = `#/t/${created.id}/edit`;
+  } catch (error) {
+    toast(error.message, true);
+  }
 }
 
 async function remove(meta) {
@@ -379,6 +624,159 @@ async function remove(meta) {
   } catch (error) {
     toast(error.message, true);
   }
+}
+
+// ------------------------------------------------------- code and help
+
+/** `curl` and MCP examples for one template, with its example data. */
+async function showCode(content, meta) {
+  const { sample } = await api(`templates/${meta.id}/fields`);
+  const base = API.href.replace(/\/$/, '');
+  const body = JSON.stringify(
+    { templateId: meta.id, data: sample, format: 'png' },
+    null,
+    2,
+  );
+  const block = (title, text, note) =>
+    h(
+      'div',
+      { class: 'card' },
+      h(
+        'div',
+        { class: 'row' },
+        h('h2', {}, title),
+        h('span', { class: 'spacer' }),
+        h(
+          'button',
+          { type: 'button', class: 'small', onclick: () => copy(text, title) },
+          icon('copy'),
+          'Copy',
+        ),
+      ),
+      note ? h('p', { class: 'muted' }, note) : null,
+      h('pre', { class: 'snippet' }, text),
+    );
+  content.replaceChildren(
+    header(meta, 'code'),
+    block(
+      'Render and download',
+      `curl -X POST ${base}/render \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}' \\\n  -o ${meta.name}.png`,
+      'Answers with the file. Add width, height, scale, format (png, webp, pdf) and the other options as needed.',
+    ),
+    block(
+      'Render in the background',
+      `curl -X POST "${base}/render?async=true" \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}'\n\n# then follow the token until it's done, and download\ncurl ${base}/jobs/<token> -H "Authorization: Bearer $TEMPLATER_KEY"\ncurl ${base}/jobs/<token>/download -H "Authorization: Bearer $TEMPLATER_KEY" -o ${meta.name}.png`,
+      'Answers 202 with a token at once. Files are deleted after 15 minutes by default.',
+    ),
+    block(
+      'From an AI agent (MCP)',
+      `Server: ${base}/mcp  (Streamable HTTP, header Authorization: Bearer <key>)\n\nrender_template ${JSON.stringify({ templateId: meta.id, data: sample, format: 'png' })}`,
+      'Any key can call list_templates, get_template and render_template. create_template and update_template need a key allowed to manage templates.',
+    ),
+  );
+}
+
+function showHelp(content) {
+  const row = (code, text) =>
+    h('tr', {}, h('td', {}, h('code', {}, code)), h('td', {}, text));
+  content.replaceChildren(
+    h(
+      'div',
+      { class: 'page-head' },
+      h('h1', {}, 'Help'),
+      h(
+        'p',
+        { class: 'muted' },
+        'Templates are HTML pages with Handlebars expressions, filled with the values you give and rendered by Chromium.',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', {}, 'Template syntax'),
+      h(
+        'table',
+        { class: 'cheats' },
+        h(
+          'tbody',
+          {},
+          row('{{title}}', 'A value, HTML-escaped.'),
+          row('{{{body}}}', 'A value as raw HTML. Only for trusted markup.'),
+          row('{{customer.name}}', 'A value inside an object.'),
+          row(
+            '{{#each items}}{{name}}{{/each}}',
+            'Repeats for each item of a list. {{this}} is the item, {{@index}} its position.',
+          ),
+          row(
+            '{{#if paid}}…{{else}}…{{/if}}',
+            'Shows a part only when a value is set (or not, with {{#unless}}).',
+          ),
+          row(
+            '{{#with customer}}{{name}}{{/with}}',
+            'Reads several values of one object.',
+          ),
+          row(
+            '{{../currency}}',
+            'A value from the outer level, inside #each or #with.',
+          ),
+        ),
+      ),
+      h(
+        'p',
+        { class: 'muted' },
+        'The panel reads these to build the form on the Fill & render tab.',
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', {}, 'Size and output'),
+      h(
+        'ul',
+        { class: 'plain' },
+        h(
+          'li',
+          {},
+          'With no size, the image is cropped to the content, laid out 1024 px wide.',
+        ),
+        h(
+          'li',
+          {},
+          'Give a width to lay out at that width, or a width and a height for an exact size.',
+        ),
+        h(
+          'li',
+          {},
+          'Scale 2 gives a sharp image for high-density screens. PDFs can use a paper size instead.',
+        ),
+        h(
+          'li',
+          {},
+          'Images and fonts must be inline (data: URLs) unless the server allows network access.',
+        ),
+      ),
+    ),
+    h(
+      'div',
+      { class: 'card' },
+      h('h2', {}, 'Keys'),
+      h(
+        'ul',
+        { class: 'plain' },
+        h(
+          'li',
+          {},
+          'Every key can list, preview and render templates, over HTTP and MCP.',
+        ),
+        h(
+          'li',
+          {},
+          'Keys allowed to manage templates can also create, edit and delete them.',
+        ),
+        h('li', {}, 'Only the admin key manages API keys.'),
+      ),
+    ),
+  );
 }
 
 // ----------------------------------------------------------- live preview
@@ -1029,7 +1427,14 @@ function showEditor(content, template) {
   const top = isNew
     ? h(
         'div',
-        {},
+        { class: 'page-head' },
+        h(
+          'div',
+          { class: 'crumbs' },
+          h('a', { href: '#/' }, 'Templates'),
+          h('span', {}, '/'),
+          h('span', {}, 'New'),
+        ),
         h('h1', {}, 'New template'),
         h(
           'p',
@@ -1090,7 +1495,7 @@ function describeFields(fields, prefix = '') {
 }
 
 async function startUpload(file) {
-  if (!isAdmin()) return;
+  if (!canWrite()) return;
   if (file.size > 5 * 1048576) {
     toast('That file is too large for a template.', true);
     return;
@@ -1119,6 +1524,8 @@ function fromDateInput(value) {
   return value ? new Date(`${value}T23:59:59.999`).toISOString() : null;
 }
 
+const writes = (key) => (key.permissions ?? []).includes('templates:write');
+
 function keyStatus(key) {
   if (key.revokedAt) return ['Revoked', 'bad'];
   if (key.expiresAt && new Date(key.expiresAt) <= new Date()) {
@@ -1140,6 +1547,7 @@ async function showKeys(content) {
     placeholder: 'billing-service, zapier, …',
   });
   const expires = h('input', { type: 'date', min: tomorrow });
+  const manage = h('input', { type: 'checkbox' });
   const createButton = h(
     'button',
     { class: 'primary', type: 'submit' },
@@ -1164,6 +1572,15 @@ async function showKeys(content) {
         ),
         expires,
       ),
+      h(
+        'label',
+        {
+          class: 'check toggle',
+          title: 'Create, edit and delete templates, over HTTP and MCP',
+        },
+        manage,
+        'Can manage templates',
+      ),
       createButton,
     ),
   );
@@ -1176,10 +1593,12 @@ async function showKeys(content) {
         body: {
           name: name.value.trim(),
           ...(expires.value && { expiresAt: fromDateInput(expires.value) }),
+          permissions: manage.checked ? ['templates:write'] : [],
         },
       });
       name.value = '';
       expires.value = '';
+      manage.checked = false;
       showSecret(created, key);
       await draw();
     } catch (error) {
@@ -1228,9 +1647,15 @@ async function showKeys(content) {
                 h(
                   'tr',
                   {},
-                  ...['Name', 'Id', 'Created', 'Expires', 'Status', ''].map(
-                    (t) => h('th', {}, t),
-                  ),
+                  ...[
+                    'Name',
+                    'Id',
+                    'Created',
+                    'Expires',
+                    'Templates',
+                    'Status',
+                    '',
+                  ].map((t) => h('th', {}, t)),
                 ),
               ),
               h('tbody', {}, visible.map(keyRow)),
@@ -1250,6 +1675,7 @@ async function showKeys(content) {
         h('td', {}, h('code', {}, key.id)),
         h('td', {}, formatDate(key.createdAt)),
         h('td', {}, key.expiresAt ? formatDate(key.expiresAt) : 'Never'),
+        h('td', {}, writes(key) ? 'Manage' : 'Render only'),
         h(
           'td',
           {},
@@ -1275,6 +1701,11 @@ async function showKeys(content) {
       min: tomorrow,
       value: toDateInput(key.expiresAt),
     });
+    const manageInput = h('input', {
+      type: 'checkbox',
+      checked: writes(key),
+      title: 'Can create, edit and delete templates',
+    });
     const save = h(
       'button',
       { type: 'button', class: 'small primary', disabled: true },
@@ -1282,16 +1713,21 @@ async function showKeys(content) {
     );
     const changed = () =>
       nameInput.value.trim() !== key.name ||
-      expiryInput.value !== toDateInput(key.expiresAt);
+      expiryInput.value !== toDateInput(key.expiresAt) ||
+      manageInput.checked !== writes(key);
     const sync = () => (save.disabled = !changed() || !nameInput.value.trim());
     nameInput.addEventListener('input', sync);
     expiryInput.addEventListener('input', sync);
+    manageInput.addEventListener('change', sync);
     save.addEventListener('click', async () => {
       const body = {};
       if (nameInput.value.trim() !== key.name)
         body.name = nameInput.value.trim();
       if (expiryInput.value !== toDateInput(key.expiresAt)) {
         body.expiresAt = fromDateInput(expiryInput.value);
+      }
+      if (manageInput.checked !== writes(key)) {
+        body.permissions = manageInput.checked ? ['templates:write'] : [];
       }
       save.disabled = true;
       try {
@@ -1347,6 +1783,7 @@ async function showKeys(content) {
           ),
         ),
       ),
+      h('td', {}, h('label', { class: 'check' }, manageInput, 'Manage')),
       h('td', {}, h('span', { class: `badge ${tone}` }, status)),
       h('td', {}, h('div', { class: 'row end' }, save, revoke)),
     );
@@ -1355,12 +1792,12 @@ async function showKeys(content) {
   content.replaceChildren(
     h(
       'div',
-      {},
+      { class: 'page-head' },
       h('h1', {}, 'API keys'),
       h(
         'p',
         { class: 'muted' },
-        'Client keys can list, preview and render templates. Only the admin key changes templates and keys.',
+        'Every key can list, preview and render templates. Tick "Can manage templates" to also let a key create, edit and delete them, for example for an AI agent over MCP. Only the admin key manages keys.',
       ),
     ),
     form,
@@ -1432,7 +1869,54 @@ $('sign-in-form').addEventListener('submit', async (e) => {
     button.disabled = false;
   }
 });
-$('sign-out').addEventListener('click', () => signOut());
+hydrateIcons();
+$('account').addEventListener('click', () =>
+  openMenu($('account'), [
+    {
+      label: 'Copy API address',
+      icon: 'link',
+      onSelect: () => copy(API.href, 'API address'),
+    },
+    {
+      label: 'Copy MCP address',
+      icon: 'link',
+      onSelect: () => copy(new URL('mcp', API).href, 'MCP address'),
+    },
+    '-',
+    { label: 'Sign out', icon: 'logout', onSelect: () => signOut() },
+  ]),
+);
+$('new').addEventListener('click', () =>
+  openMenu($('new'), [
+    {
+      label: 'Blank template',
+      icon: 'file',
+      onSelect: () => (location.hash = '#/new'),
+    },
+    {
+      label: 'Upload HTML file…',
+      icon: 'upload',
+      onSelect: () => $('upload').click(),
+    },
+  ]),
+);
+document.addEventListener('click', (e) => {
+  const menu = $('menu');
+  if (menu.hidden || menu.contains(e.target)) return;
+  if (menu.anchor?.contains(e.target)) return;
+  closeMenu();
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') closeMenu();
+  const typing = /^(INPUT|TEXTAREA|SELECT)$/.test(
+    document.activeElement?.tagName ?? '',
+  );
+  if (e.key === '/' && !typing && state.me && !$('list-pane').hidden) {
+    e.preventDefault();
+    $('search').focus();
+  }
+});
+window.addEventListener('resize', closeMenu);
 $('search').addEventListener('input', drawList);
 $('upload').addEventListener('change', (e) => {
   const file = e.target.files[0];
@@ -1444,7 +1928,7 @@ window.addEventListener('beforeunload', (e) => {
   if (state.dirty) e.preventDefault();
 });
 document.addEventListener('dragover', (e) => {
-  if (!isAdmin()) return;
+  if (!canWrite()) return;
   e.preventDefault();
   document.body.classList.add('drop');
 });
@@ -1453,7 +1937,7 @@ document.addEventListener('dragleave', (e) => {
 });
 document.addEventListener('drop', (e) => {
   document.body.classList.remove('drop');
-  if (!isAdmin()) return;
+  if (!canWrite()) return;
   e.preventDefault();
   const file = e.dataTransfer.files[0];
   if (file) void startUpload(file);
