@@ -81,12 +81,21 @@ describe('Panel (e2e)', () => {
       .get('/me')
       .set(admin)
       .expect(200);
-    expect(me.body).toEqual({ id: 'admin', name: 'admin', role: 'admin' });
+    expect(me.body).toEqual({
+      id: 'admin',
+      name: 'admin',
+      role: 'admin',
+      permissions: ['templates:write'],
+    });
     const other = await request(app.getHttpServer())
       .get('/me')
       .set(client())
       .expect(200);
-    expect(other.body).toMatchObject({ name: 'panel-e2e', role: 'client' });
+    expect(other.body).toMatchObject({
+      name: 'panel-e2e',
+      role: 'client',
+      permissions: [],
+    });
   });
 
   it('lists the values a template reads, with example data', async () => {

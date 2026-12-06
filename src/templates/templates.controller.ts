@@ -10,7 +10,10 @@ import {
   Post,
   UseGuards,
 } from '@nestjs/common';
-import { AdminOnlyGuard } from '../auth/admin-only.guard.js';
+import {
+  PermissionGuard,
+  RequirePermission,
+} from '../auth/permission.guard.js';
 import type { Template } from '../database/entities.js';
 import {
   createTemplateSchema,
@@ -31,7 +34,10 @@ const toView = (t: Template) => ({
   updatedAt: t.updatedAt,
 });
 
-/** Any key can list and read templates; only the admin changes them. */
+/**
+ * Any key can list, read and preview templates. Changing them takes the admin
+ * key or a key with the `templates:write` permission.
+ */
 @Controller('templates')
 export class TemplatesController {
   constructor(private readonly templates: TemplatesService) {}
@@ -66,13 +72,15 @@ export class TemplatesController {
   }
 
   @Post()
-  @UseGuards(AdminOnlyGuard)
+  @RequirePermission('templates:write')
+  @UseGuards(PermissionGuard)
   async create(@Body({ schema: createTemplateSchema }) body: CreateTemplate) {
     return toView(await this.templates.create(body));
   }
 
   @Patch(':id')
-  @UseGuards(AdminOnlyGuard)
+  @RequirePermission('templates:write')
+  @UseGuards(PermissionGuard)
   async update(
     @Param('id', { schema: templateIdSchema }) id: string,
     @Body({ schema: updateTemplateSchema }) body: UpdateTemplate,
@@ -81,7 +89,8 @@ export class TemplatesController {
   }
 
   @Delete(':id')
-  @UseGuards(AdminOnlyGuard)
+  @RequirePermission('templates:write')
+  @UseGuards(PermissionGuard)
   @HttpCode(204)
   async remove(@Param('id', { schema: templateIdSchema }) id: string) {
     await this.templates.remove(id);

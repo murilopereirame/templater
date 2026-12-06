@@ -7,6 +7,11 @@ import type { Principal } from './principal.js';
 export class MeController {
   @Get()
   me(@CurrentUser() user: Principal) {
-    return { id: user.id, name: user.name, role: user.role };
+    return {
+      id: user.id,
+      name: user.name,
+      role: user.role,
+      permissions: user.permissions,
+    };
   }
 }

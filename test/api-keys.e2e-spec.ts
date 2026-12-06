@@ -139,6 +139,54 @@ describe('API keys (e2e)', () => {
       .expect(404);
   });
 
+  it('grants and takes away the templates:write permission', async () => {
+    const server = app.getHttpServer();
+    const created = await request(server)
+      .post('/api-keys')
+      .set(admin)
+      .send({ name: 'writer', permissions: ['templates:write'] })
+      .expect(201);
+    expect(created.body.permissions).toEqual(['templates:write']);
+    const writer = { Authorization: `Bearer ${created.body.key}` };
+
+    const template = await request(server)
+      .post('/templates')
+      .set(writer)
+      .send({ name: `perm-${Date.now()}`, html: '<b>{{x}}</b>' })
+      .expect(201);
+    await request(server)
+      .patch(`/templates/${template.body.id}`)
+      .set(writer)
+      .send({ html: '<i>{{x}}</i>' })
+      .expect(200);
+    // Still not the admin: keys stay admin-only.
+    await request(server).get('/api-keys').set(writer).expect(403);
+
+    await request(server)
+      .patch(`/api-keys/${created.body.id}`)
+      .set(admin)
+      .send({ permissions: [] })
+      .expect(200);
+    await request(server)
+      .delete(`/templates/${template.body.id}`)
+      .set(writer)
+      .expect(403);
+    await request(server)
+      .delete(`/templates/${template.body.id}`)
+      .set(admin)
+      .expect(204);
+
+    await request(server)
+      .post('/api-keys')
+      .set(admin)
+      .send({ name: 'bad', permissions: ['keys:write'] })
+      .expect(400);
+    await request(server)
+      .delete(`/api-keys/${created.body.id}`)
+      .set(admin)
+      .expect(204);
+  });
+
   it('validates the body', async () => {
     await request(app.getHttpServer())
       .post('/api-keys')
