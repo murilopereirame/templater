@@ -27,6 +27,15 @@ describe('resolveFileVariables', () => {
     expect(env.ADMIN_API_KEY).toBe('from-file');
   });
 
+  it('drops every final line break, keeping other whitespace', () => {
+    const env = resolveFileVariables(
+      { ADMIN_API_KEY_FILE: '/run/secrets/admin2' },
+      names,
+      (path) => (path === '/run/secrets/admin2' ? 'key \n\r\n' : ''),
+    );
+    expect(env.ADMIN_API_KEY).toBe('key ');
+  });
+
   it('keeps special characters and spaces in a secret file', () => {
     const env = resolveFileVariables(
       { DATABASE_PASSWORD_FILE: '/run/secrets/db' },
@@ -58,6 +67,18 @@ describe('resolveFileVariables', () => {
 });
 
 describe('validateEnv', () => {
+  it('drops whitespace around S3 keys', () => {
+    const env = validateEnv({
+      ...base,
+      S3_ACCESS_KEY_ID: ' id ',
+      S3_SECRET_ACCESS_KEY: 'secret \t',
+    });
+    expect([env.S3_ACCESS_KEY_ID, env.S3_SECRET_ACCESS_KEY]).toEqual([
+      'id',
+      'secret',
+    ]);
+  });
+
   it('applies defaults and coerces numbers and booleans', () => {
     const env = validateEnv({
       ...base,
