@@ -13,8 +13,11 @@ RUN apt-get update \
   && apt-get install -y --no-install-recommends chromium fonts-liberation \
      fonts-dejavu-core fonts-noto-cjk fonts-noto-color-emoji \
   && rm -rf /var/lib/apt/lists/*
+# The commit, so NestJS Observe can tell releases apart (set by CI).
+ARG GIT_SHA=unknown
 ENV NODE_ENV=production \
-    CHROMIUM_PATH=/usr/bin/chromium
+    CHROMIUM_PATH=/usr/bin/chromium \
+    OBSERVE_SERVICE_VERSION=$GIT_SHA
 WORKDIR /app
 COPY --from=build /app/package.json ./
 COPY --from=build /app/node_modules ./node_modules
