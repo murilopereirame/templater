@@ -123,17 +123,38 @@ describe('Async jobs (e2e)', () => {
       done = (await status(last.token)).body;
     }
     expect(done?.status).toBe('completed');
-    expect(done?.result?.downloadUrl).toBe(`/jobs/${last.token}/download`);
+    const url = done!.result!.downloadUrl;
+    expect(url).toMatch(
+      new RegExp(`^/jobs/${last.token}/download\\?token=[\\w-]{43}$`),
+    );
 
+    // The link alone is enough: no Authorization header.
     const file = await request(app.getHttpServer())
-      .get(done!.result!.downloadUrl)
-      .set('Authorization', `Bearer ${key}`)
+      .get(url)
       .expect(200)
       .expect('Content-Type', 'image/png');
     expect(file.headers['content-disposition']).toMatch(
       /attachment; filename=".+\.png"/,
     );
+    // The owner's key still works without the link's secret.
+    await request(app.getHttpServer())
+      .get(`/jobs/${last.token}/download`)
+      .set('Authorization', `Bearer ${key}`)
+      .expect(200);
   }, 20_000);
+
+  it('refuses a download without the link secret or a key', async () => {
+    const job = await queue();
+    const server = app.getHttpServer();
+    await request(server).get(`/jobs/${job.token}/download`).expect(401);
+    await request(server)
+      .get(`/jobs/${job.token}/download?token=wrong`)
+      .expect(404);
+    await request(server)
+      .get(`/jobs/${job.token}/download`)
+      .set('Authorization', `Bearer ${otherKey}`)
+      .expect(404);
+  });
 
   it('hides a job from other keys, but not from the admin', async () => {
     const job = await queue();

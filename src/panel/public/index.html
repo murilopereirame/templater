@@ -40,21 +40,33 @@
 
     <div id="app" class="shell" hidden>
       <nav class="rail" aria-label="Main">
-        <a class="brand" href="#/"
-          ><span class="logo" data-icon="logo"></span>Templater</a
+        <a class="brand" href="#/" title="Templater"
+          ><span class="logo" data-icon="logo"></span
+          ><span class="label">Templater</span></a
         >
         <div class="nav">
-          <a data-nav="templates" href="#/"
-            ><span data-icon="layers"></span>Templates</a
+          <a data-nav="templates" href="#/" title="Templates"
+            ><span data-icon="layers"></span
+            ><span class="label">Templates</span></a
           >
-          <a data-nav="keys" class="admin-only" href="#/keys"
-            ><span data-icon="key"></span>API keys</a
+          <a data-nav="keys" class="admin-only" href="#/keys" title="API keys"
+            ><span data-icon="key"></span><span class="label">API keys</span></a
           >
-          <a data-nav="help" href="#/help"
-            ><span data-icon="help"></span>Help</a
+          <a data-nav="help" href="#/help" title="Help"
+            ><span data-icon="help"></span><span class="label">Help</span></a
           >
         </div>
         <span class="spacer"></span>
+        <button
+          id="collapse-rail"
+          class="rail-toggle"
+          type="button"
+          aria-expanded="true"
+          title="Collapse menu"
+        >
+          <span data-icon="sidebar"></span
+          ><span class="label">Collapse menu</span>
+        </button>
         <button id="account" class="account" type="button" aria-haspopup="menu">
           <span id="avatar" class="avatar"></span>
           <span class="account-text">

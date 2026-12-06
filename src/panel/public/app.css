@@ -821,6 +821,56 @@ dialog::backdrop {
   outline-offset: -8px;
 }
 
+/* Collapsed side menu: icons only */
+.rail-toggle {
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--rail-text);
+  font-weight: 500;
+}
+.rail-toggle:hover:not(:disabled) {
+  background: rgb(255 255 255 / 0.06);
+  color: var(--rail-active);
+}
+@media (min-width: 1001px) {
+  .shell.rail-collapsed {
+    grid-template-columns: 64px 280px minmax(0, 1fr);
+  }
+  .shell.rail-collapsed.wide {
+    grid-template-columns: 64px minmax(0, 1fr);
+  }
+  .rail-collapsed .rail {
+    padding: 16px 8px;
+    align-items: center;
+  }
+  .rail-collapsed .rail .label,
+  .rail-collapsed .account-text,
+  .rail-collapsed .account > .icon:last-child {
+    display: none;
+  }
+  .rail-collapsed .rail .brand {
+    padding: 4px 0 16px;
+  }
+  .rail-collapsed .rail .nav a,
+  .rail-collapsed .rail-toggle,
+  .rail-collapsed .account {
+    justify-content: center;
+    width: 44px;
+    padding: 8px;
+  }
+  .rail-collapsed .account {
+    width: 46px;
+    padding: 6px;
+  }
+  .rail-collapsed .rail-toggle .icon {
+    transform: scaleX(-1);
+  }
+}
+
 /* Narrow screens: rail on top, panes stacked */
 @media (max-width: 1000px) {
   .shell,
@@ -842,7 +892,8 @@ dialog::backdrop {
   .account {
     width: auto;
   }
-  .account-text {
+  .account-text,
+  .rail-toggle {
     display: none;
   }
   .pane {

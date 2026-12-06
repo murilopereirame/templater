@@ -4,6 +4,12 @@ export interface RenderJobData {
   request: RenderRequest;
   /** The key (or `admin`) that queued it: only it and the admin may see it. */
   ownerId: string;
+  /**
+   * Secret in the job's download link: whoever holds the link can fetch the
+   * file without an API key, until it expires. Missing on jobs queued before
+   * public links existed.
+   */
+  downloadToken?: string;
 }
 
 export interface RenderJobResult {
