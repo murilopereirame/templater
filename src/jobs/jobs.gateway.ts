@@ -17,13 +17,17 @@ import type { Principal } from '../auth/principal.js';
 import type { JobView } from './jobs.types.js';
 import { JobsService } from './jobs.service.js';
 
-const subscribeSchema = z.object({ token: z.uuid() });
+/** `{ jobId }`; `{ token }` is still accepted from older clients. */
+const subscribeSchema = z.union([
+  z.object({ jobId: z.uuid() }),
+  z.object({ token: z.uuid() }).transform(({ token }) => ({ jobId: token })),
+]);
 
-const room = (token: string) => `job:${token}`;
+const room = (jobId: string) => `job:${jobId}`;
 
 /**
  * Socket.IO namespace `/jobs`. Connect with `auth: { token: <api key> }` (or
- * an `Authorization: Bearer` header), emit `subscribe` with `{ token }`; the
+ * an `Authorization: Bearer` header), emit `subscribe` with `{ jobId }`; the
  * ack is the job's status now, then `job` events carry every change until it
  * completes or fails.
  *
@@ -77,14 +81,14 @@ export class JobsGateway implements OnGatewayInit {
     @MessageBody() body: unknown,
   ): Promise<JobView> {
     const parsed = subscribeSchema.safeParse(body);
-    if (!parsed.success) throw new WsException('Send { token: <job token> }');
+    if (!parsed.success) throw new WsException('Send { jobId: <job id> }');
     if (!client.user) throw new WsException('Unauthorized');
     const job = await this.jobs
-      .findForOwner(parsed.data.token, client.user)
+      .findForOwner(parsed.data.jobId, client.user)
       .catch(() => {
         throw new WsException('Job not found or expired');
       });
-    await client.join(room(parsed.data.token));
+    await client.join(room(parsed.data.jobId));
     return this.jobs.view(job);
   }
 
@@ -94,20 +98,20 @@ export class JobsGateway implements OnGatewayInit {
     @MessageBody() body: unknown,
   ) {
     const parsed = subscribeSchema.safeParse(body);
-    if (parsed.success) await client.leave(room(parsed.data.token));
+    if (parsed.success) await client.leave(room(parsed.data.jobId));
     return { ok: true };
   }
 
   /** Sends a job's new status to the sockets on this replica that follow it. */
-  async notify(token: string) {
-    const sockets = this.server?.adapter.rooms.get(room(token));
+  async notify(jobId: string) {
+    const sockets = this.server?.adapter.rooms.get(room(jobId));
     if (!sockets?.size) return;
     try {
-      const view = await this.jobs.viewByToken(token);
-      if (view) this.server.to(room(token)).emit('job', view);
+      const view = await this.jobs.viewById(jobId);
+      if (view) this.server.to(room(jobId)).emit('job', view);
     } catch (error) {
       this.logger.warn(
-        `Cannot send status of ${token}: ${(error as Error).message}`,
+        `Cannot send status of ${jobId}: ${(error as Error).message}`,
       );
     }
   }
