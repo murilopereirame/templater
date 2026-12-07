@@ -46,7 +46,7 @@ const renderToolSchema = renderOptionsSchema.extend({
     .max(60)
     .default(30)
     .describe(
-      'How long to wait for the file. 0 queues it and returns a token at once; check it with get_render_job.',
+      'How long to wait for the file. 0 queues it and returns a jobId at once; check it with get_render_job.',
     ),
 });
 
@@ -103,7 +103,7 @@ export class TemplaterTools {
       'Fill a template with data and render it to PNG, WebP or PDF. Waits up to waitSeconds; ' +
       'images come back inline, and every result has a download link valid for 15 minutes ' +
       'that works without an API key (share it as is). ' +
-      'If it is not done in time, the result has a token for get_render_job.',
+      'If it is not done in time, the result has a jobId for get_render_job.',
     inputSchema: renderToolSchema,
   })
   async renderTemplate(
@@ -124,7 +124,7 @@ export class TemplaterTools {
         );
       }
       await sleep(250, ctx.signal);
-      job = await this.jobs.status(job.token, user);
+      job = await this.jobs.status(job.jobId, user);
     }
     return this.result(job, user);
   }
@@ -135,7 +135,7 @@ export class TemplaterTools {
       'Status of a render started by render_template: queued (with position and ETA), processing, ' +
       'completed (with the file) or failed.',
     inputSchema: z.object({
-      token: z.uuid(),
+      jobId: z.uuid().describe('The jobId from render_template'),
       includeFile: z
         .boolean()
         .default(true)
@@ -144,14 +144,14 @@ export class TemplaterTools {
     annotations: { readOnlyHint: true },
   })
   async getRenderJob({
-    token,
+    jobId,
     includeFile,
   }: {
-    token: string;
+    jobId: string;
     includeFile: boolean;
   }) {
     const user = this.user();
-    const job = await this.jobs.status(token, user);
+    const job = await this.jobs.status(jobId, user);
     return this.result(job, user, includeFile);
   }
 
@@ -206,17 +206,19 @@ export class TemplaterTools {
 
   private async result(job: JobView, user: Principal, includeFile = true) {
     const base = this.config.get('PUBLIC_URL');
-    const view = job.result
+    // `token` is a deprecated alias of `jobId` for HTTP clients; agents get one name.
+    const { token: _alias, ...rest } = job;
+    const view = rest.result
       ? {
-          ...job,
+          ...rest,
           result: {
-            ...job.result,
+            ...rest.result,
             downloadUrl: base
-              ? new URL(job.result.downloadUrl, base).href
-              : job.result.downloadUrl,
+              ? new URL(rest.result.downloadUrl, base).href
+              : rest.result.downloadUrl,
           },
         }
-      : job;
+      : rest;
     const content: (
       | { type: 'text'; text: string }
       | { type: 'image'; data: string; mimeType: string }
@@ -228,7 +230,7 @@ export class TemplaterTools {
       job.result?.contentType.startsWith('image/') &&
       job.result.size <= INLINE_IMAGE_LIMIT
     ) {
-      const file = await this.jobs.download(job.token, user);
+      const file = await this.jobs.download(job.jobId, user);
       const chunks: Buffer[] = [];
       for await (const chunk of file.body)
         chunks.push(Buffer.from(chunk as Uint8Array));

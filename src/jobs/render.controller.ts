@@ -35,8 +35,8 @@ export class RenderController {
 
   /**
    * Renders the template. By default answers with the file to download.
-   * With `?async=true`, queues it and answers 202 with a token to follow it
-   * at `/jobs/:token` or over the `/jobs` WebSocket.
+   * With `?async=true`, queues it and answers 202 with a jobId to follow it
+   * at `/jobs/:jobId` or over the `/jobs` WebSocket.
    */
   @Post()
   @HttpCode(200)
@@ -54,7 +54,7 @@ export class RenderController {
     });
     if (isAsync) {
       const job = await this.jobs.enqueue(body, user);
-      res.status(HttpStatus.ACCEPTED).location(`/jobs/${job.token}`);
+      res.status(HttpStatus.ACCEPTED).location(`/jobs/${job.jobId}`);
       return job;
     }
     const file = await this.pipeline.run(body);

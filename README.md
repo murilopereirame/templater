@@ -52,7 +52,7 @@ flowchart TD
   limit -- yes --> mode{"?async=true"}
 
   mode -- no --> run
-  mode -- yes --> enqueue["Queue job in Redis"] --> accepted["202 + token"]
+  mode -- yes --> enqueue["Queue job in Redis"] --> accepted["202 + jobId"]
   enqueue -. "a worker on any replica" .-> run
 
   subgraph run["Render pipeline"]
@@ -79,18 +79,18 @@ sequenceDiagram
 
   C->>A: POST /render?async=true
   A->>R: add job
-  A-->>C: 202 { token, position, etaSeconds }
-  C->>A: Socket.IO /jobs: subscribe { token }
+  A-->>C: 202 { jobId, position, etaSeconds }
+  C->>A: Socket.IO /jobs: subscribe { jobId }
   A-->>C: ack: current status
   R->>W: job
   W-->>R: active / progress
   R-->>A: queue events (every replica)
   A-->>C: job { status: processing, etaSeconds }
-  W->>S: put results/{token}.png
+  W->>S: put results/{jobId}.png
   W->>R: completed + cleanup job (delay 15 min)
   R-->>A: completed
   A-->>C: job { status: completed, downloadUrl }
-  C->>A: GET /jobs/:token/download?token=… (no API key needed)
+  C->>A: GET /jobs/:jobId/download?token=… (no API key needed)
   A->>S: get file
   A-->>C: file
   Note over R,S: 15 minutes later the cleanup job deletes the file<br/>and the job, and both URLs then answer 404
@@ -244,15 +244,16 @@ template, 422 Handlebars error, 504 render took longer than `RENDER_TIMEOUT_MS`.
 ## Async rendering
 
 Add `?async=true` to `POST /render`: it answers `202 Accepted` at once, with a
-token (also in the `Location` header) instead of the file.
+`jobId` (also in the `Location` header) instead of the file.
 
 ```bash
 curl -X POST 'localhost:3000/render?async=true' -H "Authorization: Bearer $API_KEY" \
   -H 'content-type: application/json' -d '{"templateId":"<id>","format":"pdf"}'
-# {"token":"9c14e481-...","status":"queued","position":3,"etaSeconds":4,"createdAt":"..."}
+# {"jobId":"9c14e481-...","token":"9c14e481-...","status":"queued","position":3,"etaSeconds":4,"createdAt":"..."}
 ```
 
-`GET /jobs/:token` reports the job:
+`GET /jobs/:jobId` reports the job. Every response has `jobId` (also sent as
+`token`, a deprecated alias kept for older clients):
 
 | `status`     | Also has                                                                |
 | ------------ | ----------------------------------------------------------------------- |
@@ -264,12 +265,12 @@ curl -X POST 'localhost:3000/render?async=true' -H "Authorization: Bearer $API_K
 Only the key that queued a job, and the admin, can see its status (404 for
 anyone else).
 
-**Download link:** `downloadUrl` is `/jobs/:token/download?token=<secret>`. The
+**Download link:** `downloadUrl` is `/jobs/:jobId/download?token=<secret>`. The
 secret is 43 random characters made for that job, so the link works without an
 `Authorization` header: open it in a browser, put it in an `<img>`, or hand it
 to someone else. Anyone holding the link can download the file until it
 expires, so share it like you would the file. A wrong secret answers 404.
-`GET /jobs/:token/download` without the secret still works with the owner's or
+`GET /jobs/:jobId/download` without the secret still works with the owner's or
 the admin's API key.
 
 **Expiry:** `RESULT_TTL_SECONDS` (15 minutes by default) after a job finishes,
@@ -293,10 +294,10 @@ const socket = io('https://templater.example.com/jobs', {
   auth: { token: process.env.API_KEY },
 });
 socket.on('job', (job) => {
-  // same shape as GET /jobs/:token; sent on start, progress, completion, failure
+  // same shape as GET /jobs/:jobId; sent on start, progress, completion, failure
   if (job.status === 'completed') download(job.result.downloadUrl);
 });
-const now = await socket.emitWithAck('subscribe', { token }); // current status
+const now = await socket.emitWithAck('subscribe', { jobId }); // current status
 ```
 
 Every replica hears every job event from Redis and tells its own sockets, so
@@ -365,11 +366,11 @@ when exceeded. The admin key and `/health`, `/ready` are not limited.
 | PATCH  | `/templates/:id`                | admin, `templates:write` | change name and/or html                         |
 | DELETE | `/templates/:id`                | admin, `templates:write` | delete                                          |
 | POST   | `/render`                       | any key                  | render, answer with the file                    |
-| POST   | `/render?async=true`            | any key                  | queue a render, answer 202 with a token         |
-| GET    | `/jobs/:token`                  | owner, admin             | job status, position, ETA                       |
-| GET    | `/jobs/:token/download?token=…` | anyone with the link     | the finished file                               |
-| GET    | `/jobs/:token/download`         | owner, admin             | the finished file                               |
-| WS     | `/jobs` (Socket.IO)             | any key                  | `subscribe` to a token, receive `job` events    |
+| POST   | `/render?async=true`            | any key                  | queue a render, answer 202 with a jobId         |
+| GET    | `/jobs/:jobId`                  | owner, admin             | job status, position, ETA                       |
+| GET    | `/jobs/:jobId/download?token=…` | anyone with the link     | the finished file                               |
+| GET    | `/jobs/:jobId/download`         | owner, admin             | the finished file                               |
+| WS     | `/jobs` (Socket.IO)             | any key                  | `subscribe` to a jobId, receive `job` events    |
 | POST   | `/mcp`                          | any key                  | MCP server (Streamable HTTP)                    |
 | GET    | `/me`                           | any key                  | who the key belongs to and its role             |
 | GET    | `/panel/`                       | anyone                   | the web panel (its calls need a key)            |

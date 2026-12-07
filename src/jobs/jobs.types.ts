@@ -29,6 +29,8 @@ export interface CleanupJobData {
 export type JobStatus = 'queued' | 'processing' | 'completed' | 'failed';
 
 export interface JobView {
+  jobId: string;
+  /** @deprecated The same value as `jobId`, kept for older clients. */
   token: string;
   status: JobStatus;
   /** Jobs ahead of this one (queued only). */

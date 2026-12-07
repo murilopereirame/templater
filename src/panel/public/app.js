@@ -667,8 +667,8 @@ async function showCode(content, meta) {
     ),
     block(
       'Render in the background',
-      `curl -X POST "${base}/render?async=true" \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}'\n\n# then follow the token until it's done\ncurl ${base}/jobs/<token> -H "Authorization: Bearer $TEMPLATER_KEY"\n# result.downloadUrl needs no key: curl "${base}<downloadUrl>" -o ${meta.name}.png`,
-      'Answers 202 with a token at once. Files are deleted after 15 minutes by default.',
+      `curl -X POST "${base}/render?async=true" \\\n  -H "Authorization: Bearer $TEMPLATER_KEY" \\\n  -H 'content-type: application/json' \\\n  -d '${body.replace(/'/g, "'\\''")}'\n\n# then follow the jobId until it's done\ncurl ${base}/jobs/<jobId> -H "Authorization: Bearer $TEMPLATER_KEY"\n# result.downloadUrl needs no key: curl "${base}<downloadUrl>" -o ${meta.name}.png`,
+      'Answers 202 with a jobId at once. Files are deleted after 15 minutes by default.',
     ),
     block(
       'From an AI agent (MCP)',

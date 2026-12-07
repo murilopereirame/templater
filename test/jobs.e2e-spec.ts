@@ -30,6 +30,7 @@ const SLOW = `<div style="width:120px;height:40px">{{label}}</div>
 <script>const t = Date.now(); while (Date.now() - t < 800) {}</script>`;
 
 interface JobView {
+  jobId: string;
   token: string;
   status: string;
   position?: number;
@@ -90,13 +91,13 @@ describe('Async jobs (e2e)', () => {
       .set('Authorization', `Bearer ${key}`)
       .send({ templateId, data: { label: 'hi' }, ...body })
       .expect(202);
-    expect(res.headers.location).toBe(`/jobs/${res.body.token}`);
+    expect(res.headers.location).toBe(`/jobs/${res.body.jobId}`);
     return res.body as JobView;
   };
 
-  const status = async (token: string, k = key) =>
+  const status = async (jobId: string, k = key) =>
     request(app.getHttpServer())
-      .get(`/jobs/${token}`)
+      .get(`/jobs/${jobId}`)
       .set('Authorization', `Bearer ${k}`);
 
   const connect = (auth: object) => {
@@ -113,19 +114,19 @@ describe('Async jobs (e2e)', () => {
     // More jobs than one replica renders at once, so the last one waits.
     const jobs = await Promise.all(Array.from({ length: 6 }, () => queue()));
     const last = jobs[jobs.length - 1];
-    const queued = (await status(last.token)).body as JobView;
+    const queued = (await status(last.jobId)).body as JobView;
     expect(['queued', 'processing']).toContain(queued.status);
     expect(queued.etaSeconds).toBeGreaterThanOrEqual(1);
 
     let done: JobView | undefined;
     for (let i = 0; i < 40 && done?.status !== 'completed'; i++) {
       await sleep(250);
-      done = (await status(last.token)).body;
+      done = (await status(last.jobId)).body;
     }
     expect(done?.status).toBe('completed');
     const url = done!.result!.downloadUrl;
     expect(url).toMatch(
-      new RegExp(`^/jobs/${last.token}/download\\?token=[\\w-]{43}$`),
+      new RegExp(`^/jobs/${last.jobId}/download\\?token=[\\w-]{43}$`),
     );
 
     // The link alone is enough: no Authorization header.
@@ -138,7 +139,7 @@ describe('Async jobs (e2e)', () => {
     );
     // The owner's key still works without the link's secret.
     await request(app.getHttpServer())
-      .get(`/jobs/${last.token}/download`)
+      .get(`/jobs/${last.jobId}/download`)
       .set('Authorization', `Bearer ${key}`)
       .expect(200);
   }, 20_000);
@@ -146,20 +147,20 @@ describe('Async jobs (e2e)', () => {
   it('refuses a download without the link secret or a key', async () => {
     const job = await queue();
     const server = app.getHttpServer();
-    await request(server).get(`/jobs/${job.token}/download`).expect(401);
+    await request(server).get(`/jobs/${job.jobId}/download`).expect(401);
     await request(server)
-      .get(`/jobs/${job.token}/download?token=wrong`)
+      .get(`/jobs/${job.jobId}/download?token=wrong`)
       .expect(404);
     await request(server)
-      .get(`/jobs/${job.token}/download`)
+      .get(`/jobs/${job.jobId}/download`)
       .set('Authorization', `Bearer ${otherKey}`)
       .expect(404);
   });
 
   it('hides a job from other keys, but not from the admin', async () => {
     const job = await queue();
-    await status(job.token, otherKey).then((r) => expect(r.status).toBe(404));
-    await status(job.token, ADMIN).then((r) => expect(r.status).toBe(200));
+    await status(job.jobId, otherKey).then((r) => expect(r.status).toBe(404));
+    await status(job.jobId, ADMIN).then((r) => expect(r.status).toBe(200));
   });
 
   it('pushes status changes over the WebSocket', async () => {
@@ -174,9 +175,9 @@ describe('Async jobs (e2e)', () => {
       }),
     );
     const ack = (await socket.emitWithAck('subscribe', {
-      token: job.token,
+      jobId: job.jobId,
     })) as JobView;
-    expect(ack.token).toBe(job.token);
+    expect(ack.jobId).toBe(job.jobId);
     const view = ack.status === 'completed' ? ack : await completed;
     expect(view.result?.filename).toMatch(/\.png$/);
   }, 15_000);
@@ -195,13 +196,13 @@ describe('Async jobs (e2e)', () => {
     let view: JobView | undefined;
     for (let i = 0; i < 40 && view?.status !== 'completed'; i++) {
       await sleep(200);
-      view = (await status(job.token)).body;
+      view = (await status(job.jobId)).body;
     }
     expect(view?.status).toBe('completed');
     await sleep(3500);
-    await status(job.token).then((r) => expect(r.status).toBe(404));
+    await status(job.jobId).then((r) => expect(r.status).toBe(404));
     await request(app.getHttpServer())
-      .get(`/jobs/${job.token}/download`)
+      .get(`/jobs/${job.jobId}/download`)
       .set('Authorization', `Bearer ${key}`)
       .expect(404);
   }, 20_000);

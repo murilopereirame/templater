@@ -32,7 +32,7 @@ export class JobsService {
     private readonly redis: RedisClient,
   ) {}
 
-  /** Queues a render and returns its token (the job id). */
+  /** Queues a render and returns its status, with its jobId. */
   async enqueue(request: RenderRequest, owner: Principal): Promise<JobView> {
     if (
       (await this.queue.getWaitingCount()) >=
@@ -42,7 +42,7 @@ export class JobsService {
         'Render queue is full, retry later',
       );
     }
-    const token = randomUUID();
+    const jobId = randomUUID();
     await this.queue.add(
       'render',
       {
@@ -51,24 +51,24 @@ export class JobsService {
         downloadToken: randomBytes(32).toString('base64url'),
       },
       {
-        jobId: token,
+        jobId,
         attempts: 1,
         // The cleanup job removes it after RESULT_TTL_SECONDS; these are a backstop.
         removeOnComplete: { age: this.config.get('RESULT_TTL_SECONDS') * 2 },
         removeOnFail: { age: this.config.get('RESULT_TTL_SECONDS') * 2 },
       },
     );
-    return this.status(token, owner);
+    return this.status(jobId, owner);
   }
 
   /** The job as its owner (or the admin) sees it; 404 for anyone else. */
-  async status(token: string, viewer: Principal): Promise<JobView> {
-    return this.view(await this.find(token, viewer));
+  async status(jobId: string, viewer: Principal): Promise<JobView> {
+    return this.view(await this.find(jobId, viewer));
   }
 
   /** The finished file, streamed from storage, for its owner or the admin. */
-  async download(token: string, viewer: Principal) {
-    return this.file(await this.find(token, viewer));
+  async download(jobId: string, viewer: Principal) {
+    return this.file(await this.find(jobId, viewer));
   }
 
   /**
@@ -76,45 +76,46 @@ export class JobsService {
    * the secret in the link is the credential. 404 on any mismatch, so the
    * response doesn't tell a wrong secret from a missing job.
    */
-  async downloadWithSecret(token: string, secret: string) {
-    const job = (await Job.fromId(this.queue, token)) as RenderJob | undefined;
+  async downloadWithSecret(jobId: string, secret: string) {
+    const job = (await Job.fromId(this.queue, jobId)) as RenderJob | undefined;
     if (
       !job?.data.downloadToken ||
       !sameSecret(job.data.downloadToken, secret)
     ) {
-      throw new NotFoundException(`Job ${token} not found or expired`);
+      throw new NotFoundException(`Job ${jobId} not found or expired`);
     }
     return this.file(job);
   }
 
   private async file(job: RenderJob) {
-    const token = job.id!;
+    const jobId = job.id!;
     const state = await job.getState();
     if (state !== 'completed' || !job.returnvalue) {
-      throw new NotFoundException(`Job ${token} has no file (it is ${state})`);
+      throw new NotFoundException(`Job ${jobId} has no file (it is ${state})`);
     }
     const result = job.returnvalue;
     if (!(await this.results.exists(result.key))) {
-      throw new NotFoundException(`The file for job ${token} has expired`);
+      throw new NotFoundException(`The file for job ${jobId} has expired`);
     }
     const file = await this.results.get(result.key);
     return { ...result, body: file.body };
   }
 
   /** Status without an owner check, for sockets already checked on subscribe. */
-  async viewByToken(token: string): Promise<JobView | null> {
-    const job = (await Job.fromId(this.queue, token)) as RenderJob | undefined;
+  async viewById(jobId: string): Promise<JobView | null> {
+    const job = (await Job.fromId(this.queue, jobId)) as RenderJob | undefined;
     return job ? this.view(job) : null;
   }
 
   /** The job, if `viewer` may see it; 404 otherwise. */
-  async findForOwner(token: string, viewer: Principal) {
-    return this.find(token, viewer);
+  async findForOwner(jobId: string, viewer: Principal) {
+    return this.find(jobId, viewer);
   }
 
   async view(job: RenderJob): Promise<JobView> {
     const state = await job.getState();
     const base = {
+      jobId: job.id!,
       token: job.id!,
       createdAt: new Date(job.timestamp).toISOString(),
       ...(job.processedOn && {
@@ -167,10 +168,10 @@ export class JobsService {
     };
   }
 
-  private async find(token: string, viewer: Principal): Promise<RenderJob> {
-    const job = (await Job.fromId(this.queue, token)) as RenderJob | undefined;
+  private async find(jobId: string, viewer: Principal): Promise<RenderJob> {
+    const job = (await Job.fromId(this.queue, jobId)) as RenderJob | undefined;
     if (!job || (viewer.role !== 'admin' && job.data.ownerId !== viewer.id)) {
-      throw new NotFoundException(`Job ${token} not found or expired`);
+      throw new NotFoundException(`Job ${jobId} not found or expired`);
     }
     return job;
   }

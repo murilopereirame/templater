@@ -156,12 +156,12 @@ describe('MCP (e2e)', () => {
     expect(result.isError).toBeFalsy();
     const job = result.structuredContent as {
       status: string;
-      token: string;
+      jobId: string;
       result: { downloadUrl: string };
     };
     expect(job.status).toBe('completed');
     expect(job.result.downloadUrl).toMatch(
-      new RegExp(`^/jobs/${job.token}/download\\?token=`),
+      new RegExp(`^/jobs/${job.jobId}/download\\?token=`),
     );
     const image = result.content?.find((c) => c.type === 'image');
     expect(image?.mimeType).toBe('image/png');
@@ -176,11 +176,15 @@ describe('MCP (e2e)', () => {
       format: 'pdf',
       waitSeconds: 0,
     });
-    const token = (queued.structuredContent as { token: string }).token;
+    const { jobId, token } = queued.structuredContent as {
+      jobId: string;
+      token?: string;
+    };
+    expect(token).toBeUndefined(); // only jobId over MCP
     let status = '';
     for (let i = 0; i < 40 && status !== 'completed'; i++) {
       await new Promise((resolve) => setTimeout(resolve, 200));
-      const job = await call(key, 'get_render_job', { token });
+      const job = await call(key, 'get_render_job', { jobId });
       status = (job.structuredContent as { status: string }).status;
     }
     expect(status).toBe('completed');
